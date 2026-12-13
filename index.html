@@ -151,27 +151,55 @@
         if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
         const db = firebase.database();
 
-        // مصفوفة اللاعبين التي ستجلب البيانات من مستودع الـ GitHub Pages الخارجي
-        let realAndIconPlayers = [];
+        // Keep a playable roster available even when the external dataset is offline.
+        let realAndIconPlayers = [
+            { name: "Ashour", pos: "CM", rating: 85, photo: "Image/Ashour.webp" },
+            { name: "Buffon", pos: "GK", rating: 94, photo: "Image/Buffon.webp" },
+            { name: "Cruyff", pos: "CF", rating: 96, photo: "Image/Cruyff.webp" },
+            { name: "Dembélé", pos: "RW", rating: 88, photo: "Image/Demble.webp" },
+            { name: "Doué", pos: "LW", rating: 85, photo: "Image/Doue.webp" },
+            { name: "Donnarumma", pos: "GK", rating: 89, photo: "Image/Dounurema.webp" },
+            { name: "Dybala", pos: "CF", rating: 88, photo: "Image/Dybala.webp" },
+            { name: "Haaland", pos: "ST", rating: 91, photo: "Image/Haland.webp" },
+            { name: "Henry", pos: "ST", rating: 95, photo: "Image/Henry.webp" },
+            { name: "Lamine Yamal", pos: "RW", rating: 89, photo: "Image/Lamine Yamal.webp" },
+            { name: "Mahrez", pos: "RW", rating: 86, photo: "Image/Mahrez.webp" },
+            { name: "Maldini", pos: "CB", rating: 91, photo: "Image/Maldini.webp" },
+            { name: "Mbappé", pos: "ST", rating: 92, photo: "Image/Mappe.webp" },
+            { name: "Marmoush", pos: "ST", rating: 86, photo: "Image/Marmoush.webp" },
+            { name: "Maradona", pos: "CAM", rating: 97, photo: "Image/Marodona.webp" },
+            { name: "Messi", pos: "RW", rating: 94, photo: "Image/Messi.webp" },
+            { name: "Modrić", pos: "CM", rating: 91, photo: "Image/Modric.webp" },
+            { name: "Neymar Jr.", pos: "LW", rating: 91, photo: "Image/Neymar.Jr .webp" },
+            { name: "Neymar", pos: "LW", rating: 90, photo: "Image/Neymar.webp" },
+            { name: "Declan Rice", pos: "CDM", rating: 87, photo: "Image/Rice.webp" },
+            { name: "Cristiano Ronaldo", pos: "ST", rating: 93, photo: "Image/Ronaldo.jpeg" },
+            { name: "Salah", pos: "RW", rating: 91, photo: "Image/Salah.webp" },
+            { name: "Sergio Ramos", pos: "CB", rating: 90, photo: "Image/SergioRamos.jpg" },
+            { name: "Van Dijk", pos: "CB", rating: 90, photo: "Image/Vandijk.webp" },
+            { name: "Vinícius Jr.", pos: "LW", rating: 91, photo: "Image/vini.webp" },
+            { name: "Zidane", pos: "CAM", rating: 96, photo: "Image/zidane.webp" }
+        ].map((player, index) => ({ id: index + 1, ...player }));
+        let auctionStarted = false;
 
-        // دالة لجلب بيانات اللاعبين من المستودع الخارجي تلقائياً
+        // Use the external roster when available, but never block the bundled roster.
         async function loadExternalDatasets() {
             try {
-                // استبدل الرابط أدناه برابط ملف الـ JSON الخاص بأي دوري داخل موقعك النظيف
                 const response = await fetch('https://kingmimi950-cyber.github.io/football-datasets/datasets/premier-league/data.json');
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 const data = await response.json();
-                
+
+                if (!Array.isArray(data) || data.length === 0 || auctionStarted) return;
+
                 realAndIconPlayers = data.map((player, index) => ({
                     id: index + 1,
                     name: player.name || "لاعب مجهول",
                     pos: player.position || "ST",
-                    rating: player.rating || 80,
-                    photo: player.photo || "Image/default.webp"
+                    rating: player.rating ?? 80,
+                    photo: player.photo || "Image/Messi.webp"
                 }));
-
-                console.log("تم تحميل قاعدة بيانات اللاعبين بنجاح من GitHub Pages!", realAndIconPlayers);
             } catch (error) {
-                console.error("فشل في تحميل قاعدة البيانات الخارجية:", error);
+                console.warn("تعذر تحميل قاعدة البيانات الخارجية، سيتم استخدام اللاعبين المدمجين:", error);
             }
         }
 
@@ -319,10 +347,11 @@
 
         function startNextAuction() {
             if (realAndIconPlayers.length === 0) {
-                alert("جاري تحميل بيانات اللاعبين، يرجى الانتظار ثانية والمحاولة مرة أخرى.");
+                alert("لا توجد بيانات لاعبين متاحة لبدء المزاد.");
                 return;
             }
 
+            auctionStarted = true;
             db.ref(`rooms/${currentRoom}/usedPlayers`).once('value', snapshot => {
                 const used = snapshot.val() || [];
                 const available = realAndIconPlayers.filter(p => !used.includes(p.id));
