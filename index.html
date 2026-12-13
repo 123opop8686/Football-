@@ -37,6 +37,15 @@
         .chat-msg { background: #1e293b; padding: 4px 8px; border-radius: 6px; font-size: 12px; margin: 2px; border-right: 3px solid var(--gold); text-align: right; }
         .hidden { display: none !important; }
         .admin-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; text-align: right; font-size: 12px; margin-bottom: 6px; }
+        .mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
+        .mode-card { background: #21262d; border: 1px solid #30363d; border-radius: 10px; padding: 9px 6px; cursor: pointer; text-align: right; transition: 0.2s; }
+        .mode-card strong { display: block; font-size: 13px; }
+        .mode-card small { color: #94a3b8; font-size: 11px; }
+        .mode-card.active { border-color: var(--gold); background: rgba(245,158,11,0.12); box-shadow: 0 0 0 1px var(--gold); }
+        .mode-badge { display: inline-block; padding: 3px 8px; border-radius: 12px; background: #334155; color: #cbd5e1; font-size: 11px; margin-bottom: 6px; }
+        .mode-badge.challenge { background: rgba(139,92,246,0.25); color: #ddd6fe; }
+        .mode-badge.blind { background: rgba(239,68,68,0.25); color: #fecaca; }
+        .mode-badge.star { background: rgba(245,158,11,0.25); color: #fde68a; }
     </style>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
@@ -50,6 +59,24 @@
             <h3>⚽ دخول المزاد المباشر</h3>
             <input type="text" id="username" placeholder="اسم اللاعب">
             <input type="text" id="room-code" placeholder="كود الغرفة">
+            <div id="setup-mode-grid" class="mode-grid">
+                <div class="mode-card active" data-mode="classic" onclick="selectSetupMode(this)">
+                    <strong>🏛️ مزاد كلاسيكي</strong>
+                    <small>المزايدة والإدارة المعتادة</small>
+                </div>
+                <div class="mode-card" data-mode="blind" onclick="selectSetupMode(this)">
+                    <strong>🕶️ مزايدة سرية</strong>
+                    <small>الأعلى والمزايد مخفيان</small>
+                </div>
+                <div class="mode-card" data-mode="challenge" onclick="selectSetupMode(this)">
+                    <strong>🎯 تحدي مركز</strong>
+                    <small>لاعبون لمركز محدد فقط</small>
+                </div>
+                <div class="mode-card" data-mode="star" onclick="selectSetupMode(this)">
+                    <strong>⭐ نجوم فقط</strong>
+                    <small>نجوم بتقييم 88 فما فوق</small>
+                </div>
+            </div>
             <button onclick="joinGame(false)">دخول كـ لاعب</button>
             <button onclick="joinGame(true)" style="background: var(--purple);">دخول كـ آدمن (متحكم)</button>
         </div>
@@ -80,12 +107,37 @@
                         <input type="number" id="init-timer-input" value="20">
                     </div>
                 </div>
+                <div class="admin-settings">
+                    <div>
+                        <label>نمط اللعب:</label>
+                        <select id="game-mode-input" style="width:100%; padding:10px; margin:4px 0; border-radius:8px; border:1px solid #30363d; background:#21262d; color:#fff;">
+                            <option value="classic">مزاد كلاسيكي</option>
+                            <option value="blind">مزايدة سرية</option>
+                            <option value="challenge">تحدي مركز</option>
+                            <option value="star">نجوم فقط</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label>المركز المطلوب:</label>
+                        <select id="target-position-input" style="width:100%; padding:10px; margin:4px 0; border-radius:8px; border:1px solid #30363d; background:#21262d; color:#fff;">
+                            <option value="ST">مهاجم - ST</option>
+                            <option value="RW">جناح يمين - RW</option>
+                            <option value="LW">جناح يسار - LW</option>
+                            <option value="CAM">صانع ألعاب - CAM</option>
+                            <option value="CM">وسط - CM</option>
+                            <option value="CDM">وسط دفاعي - CDM</option>
+                            <option value="CB">قلب دفاع - CB</option>
+                            <option value="GK">حارس - GK</option>
+                        </select>
+                    </div>
+                </div>
                 <button onclick="saveAdminSettings()" style="background:var(--blue); font-size:12px; padding:6px; margin-bottom:8px;">تطبيق الإعدادات</button>
                 <button onclick="startNextAuction()" style="background:var(--gold); color:#000;">🎯 ابدأ المسابقة / سحب لاعب جديد</button>
             </div>
 
             <!-- منطقة المزاد -->
             <div id="auction-area" class="card hidden">
+                <div id="game-mode-badge" class="mode-badge">🏛️ مزاد كلاسيكي</div>
                 <div class="timer-badge">⏱️ المتبقي: <span id="timer">20</span>s</div>
                 <div class="fut-card">
                     <span id="player-pos" class="pos">--</span>
@@ -215,6 +267,15 @@
         let timerInterval = null;
         let currentAuctionData = null;
         let lastHandledAuctionId = null;
+        let setupMode = "classic";
+        let currentGameMode = "classic";
+        let targetPosition = "ST";
+
+        function selectSetupMode(element) {
+            document.querySelectorAll("#setup-mode-grid .mode-card").forEach(card => card.classList.remove("active"));
+            element.classList.add("active");
+            setupMode = element.dataset.mode;
+        }
 
         function joinGame(adminStatus) {
             const userIn = document.getElementById('username').value.trim();
@@ -241,10 +302,28 @@
                 const settings = snapshot.val();
                 if (settings) {
                     auctionTime = settings.timer || 20;
+                    currentGameMode = settings.gameMode || "classic";
+                    targetPosition = settings.targetPosition || "ST";
                     if (!myTeam.length && settings.initialBudget) {
                         myBudget = settings.initialBudget;
                         document.getElementById('budget').innerText = myBudget;
                     }
+                    if (isAdmin) {
+                        document.getElementById('game-mode-input').value = currentGameMode;
+                        document.getElementById('target-position-input').value = targetPosition;
+                    }
+                    updateModeBadge();
+                }
+            });
+
+            db.ref(`rooms/${currentRoom}/settings`).once('value', snapshot => {
+                if (!snapshot.exists()) {
+                    db.ref(`rooms/${currentRoom}/settings`).set({
+                        initialBudget: 200,
+                        timer: 20,
+                        gameMode: setupMode,
+                        targetPosition: "ST"
+                    });
                 }
             });
 
@@ -282,13 +361,21 @@
                     document.getElementById('player-pos').innerText = data.player.pos;
                     document.getElementById('player-rating').innerText = data.player.rating;
                     document.getElementById('player-img').src = data.player.photo;
-                    document.getElementById('highest-bid').innerText = data.highestBid;
-                    document.getElementById('highest-bidder').innerText = data.highestBidder || 'لا أحد';
+                    if (currentGameMode === "blind") {
+                        document.getElementById('highest-bid').innerText = "مخفي";
+                        document.getElementById('highest-bidder').innerText = "سرّي";
+                    } else {
+                        document.getElementById('highest-bid').innerText = data.highestBid;
+                        document.getElementById('highest-bidder').innerText = data.highestBidder || 'لا أحد';
+                    }
 
                     const sealBtn = document.getElementById('btn-seal');
                     if (data.highestBid > 0) {
                         sealBtn.style.display = 'block';
-                        if (data.highestBidder === currentUser) {
+                        if (currentGameMode === "blind") {
+                            sealBtn.innerText = "🔒 حسم المزايدة السرية";
+                            sealBtn.style.background = "linear-gradient(135deg, #ef4444, #b91c1c)";
+                        } else if (data.highestBidder === currentUser) {
                             sealBtn.innerText = "⚡ حسم الصفقة وشراء اللاعب فوراً!";
                             sealBtn.style.background = "linear-gradient(135deg, #10b981, #059669)";
                         } else {
@@ -333,13 +420,36 @@
             });
         }
 
+        function updateModeBadge() {
+            const badge = document.getElementById('game-mode-badge');
+            if (!badge) return;
+
+            badge.className = "mode-badge";
+            if (currentGameMode === "blind") {
+                badge.classList.add("blind");
+                badge.innerText = "🕶️ مزايدة سرية";
+            } else if (currentGameMode === "challenge") {
+                badge.classList.add("challenge");
+                badge.innerText = `🎯 تحدي مركز: ${targetPosition}`;
+            } else if (currentGameMode === "star") {
+                badge.classList.add("star");
+                badge.innerText = "⭐ نجوم فقط: 88+";
+            } else {
+                badge.innerText = "🏛️ مزاد كلاسيكي";
+            }
+        }
+
         function saveAdminSettings() {
             const newBudget = parseInt(document.getElementById('init-budget-input').value) || 200;
             const newTime = parseInt(document.getElementById('init-timer-input').value) || 20;
+            const newMode = document.getElementById('game-mode-input').value;
+            const newPosition = document.getElementById('target-position-input').value;
 
             db.ref(`rooms/${currentRoom}/settings`).set({
                 initialBudget: newBudget,
-                timer: newTime
+                timer: newTime,
+                gameMode: newMode,
+                targetPosition: newPosition
             });
 
             alert("تم حفظ الإعدادات بنجاح!");
@@ -354,7 +464,18 @@
             auctionStarted = true;
             db.ref(`rooms/${currentRoom}/usedPlayers`).once('value', snapshot => {
                 const used = snapshot.val() || [];
-                const available = realAndIconPlayers.filter(p => !used.includes(p.id));
+                let available = realAndIconPlayers.filter(p => !used.includes(p.id));
+                if (currentGameMode === "challenge") {
+                    available = available.filter(p => p.pos === targetPosition);
+                } else if (currentGameMode === "star") {
+                    available = available.filter(p => p.rating >= 88);
+                }
+
+                if (currentGameMode === "challenge") {
+                    available = available.filter(p => p.pos === targetPosition);
+                } else if (currentGameMode === "star") {
+                    available = available.filter(p => p.rating >= 88);
+                }
 
                 if (available.length === 0) {
                     alert("انتهى المزاد! تم سحب جميع اللاعبين.");
@@ -408,7 +529,11 @@
             const winnerName = currentAuctionData.highestBidder;
             const price = currentAuctionData.highestBid;
 
-            if (confirm(`هل تريد حسم الصفقة فوراً وبيع اللاعب لـ (${winnerName}) مقابل ${price}M$؟`)) {
+            const confirmation = currentGameMode === "blind"
+                ? `هل تريد حسم المزايدة السرية مقابل ${price}M$؟`
+                : `هل تريد حسم الصفقة فوراً وبيع اللاعب لـ (${winnerName}) مقابل ${price}M$؟`;
+
+            if (confirm(confirmation)) {
                 endAuction();
             }
         }
@@ -510,6 +635,13 @@
 
         function showLeaderboard() {
             document.getElementById('leaderboard-screen').classList.remove('hidden');
+            const modeTitles = {
+                classic: "🏛️ مزاد كلاسيكي",
+                blind: "🕶️ مزايدة سرية",
+                challenge: `🎯 تحدي مركز ${targetPosition}`,
+                star: "⭐ نجوم فقط"
+            };
+            document.querySelector('#leaderboard-screen h3').innerText = `🏆 الترتيب الحالي - ${modeTitles[currentGameMode] || modeTitles.classic}`;
             db.ref(`rooms/${currentRoom}/users`).once('value', snapshot => {
                 const users = snapshot.val();
                 const list = document.getElementById('leaderboard-list');
