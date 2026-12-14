@@ -46,6 +46,17 @@
         .mode-badge.challenge { background: rgba(139,92,246,0.25); color: #ddd6fe; }
         .mode-badge.blind { background: rgba(239,68,68,0.25); color: #fecaca; }
         .mode-badge.star { background: rgba(245,158,11,0.25); color: #fde68a; }
+        .mode-badge.rookie { background: rgba(14,165,233,0.25); color: #bae6fd; }
+        .mode-badge.legend { background: rgba(217,70,239,0.25); color: #fae8ff; }
+        .mode-badge.double { background: rgba(34,197,94,0.25); color: #bbf7d0; }
+        .match-center { display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; margin:8px 0; }
+        .match-stat { background:#111827; border:1px solid #30363d; border-radius:10px; padding:8px 4px; }
+        .match-stat strong { display:block; color:var(--gold); font-size:18px; }
+        .match-stat span { color:#94a3b8; font-size:10px; }
+        .history-list { max-height:116px; overflow-y:auto; text-align:right; }
+        .history-item { display:flex; justify-content:space-between; align-items:center; gap:6px; background:#1e293b; border-right:3px solid var(--green); border-radius:7px; padding:6px 8px; margin-top:4px; font-size:11px; }
+        .history-item.lost { border-right-color:#64748b; }
+        .history-item b { color:#fde68a; }
     </style>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
@@ -75,6 +86,18 @@
                 <div class="mode-card" data-mode="star" onclick="selectSetupMode(this)">
                     <strong>⭐ نجوم فقط</strong>
                     <small>نجوم بتقييم 88 فما فوق</small>
+                </div>
+                <div class="mode-card" data-mode="rookie" onclick="selectSetupMode(this)">
+                    <strong>🌱 مواهب صاعدة</strong>
+                    <small>لاعبون بتقييم 87 أو أقل</small>
+                </div>
+                <div class="mode-card" data-mode="legend" onclick="selectSetupMode(this)">
+                    <strong>👑 أساطير</strong>
+                    <small>أساطير بتقييم 93 فما فوق</small>
+                </div>
+                <div class="mode-card" data-mode="double" onclick="selectSetupMode(this)">
+                    <strong>💥 المزايدة المضاعفة</strong>
+                    <small>كل مزايدة تضاعف الزيادة المختارة</small>
                 </div>
             </div>
             <button onclick="joinGame(false)">دخول كـ لاعب</button>
@@ -115,6 +138,9 @@
                             <option value="blind">مزايدة سرية</option>
                             <option value="challenge">تحدي مركز</option>
                             <option value="star">نجوم فقط</option>
+                            <option value="rookie">مواهب صاعدة</option>
+                            <option value="legend">أساطير</option>
+                            <option value="double">المزايدة المضاعفة</option>
                         </select>
                     </div>
                     <div>
@@ -164,6 +190,22 @@
                 <button id="btn-seal" onclick="sealDeal()" style="display:none; margin-top:6px; transition:0.3s;"></button>
             </div>
 
+            <!-- مركز المباراة -->
+            <div class="card" style="padding:8px;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <b>📊 مركز المباراة</b>
+                    <button onclick="toggleMatchHistory()" id="history-toggle" style="width:auto; margin:0; padding:5px 8px; background:#374151; font-size:11px;">إخفاء السجل</button>
+                </div>
+                <div class="match-center">
+                    <div class="match-stat"><strong id="round-number">0</strong><span>الجولة</span></div>
+                    <div class="match-stat"><strong id="players-left">--</strong><span>لاعب متبقي</span></div>
+                    <div class="match-stat"><strong id="budget-warning">آمن</strong><span>حالة الميزانية</span></div>
+                </div>
+                <div id="match-history-wrap">
+                    <div id="match-history" class="history-list">لا توجد صفقات حتى الآن</div>
+                </div>
+            </div>
+
             <!-- التفاعل والشات -->
             <div class="card" style="padding:6px;">
                 <small>💬 تفاعل سريع:</small>
@@ -200,8 +242,13 @@
             databaseURL: "https://football-game-2176c-default-rtdb.firebaseio.com"
         };
         
-        if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
-        const db = firebase.database();
+        let db = null;
+        if (window.firebase && typeof firebase.database === "function") {
+            if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+            db = firebase.database();
+        } else {
+            console.warn("Firebase is unavailable; the game requires an internet connection.");
+        }
 
         // Keep a playable roster available even when the external dataset is offline.
         let realAndIconPlayers = [
@@ -270,6 +317,18 @@
         let setupMode = "classic";
         let currentGameMode = "classic";
         let targetPosition = "ST";
+        let auctionHistory = [];
+        let currentRound = 0;
+        let auctionEnding = false;
+
+        function escapeHtml(value) {
+            return String(value)
+                .replaceAll("&", "&amp;")
+                .replaceAll("<", "&lt;")
+                .replaceAll(">", "&gt;")
+                .replaceAll('"', "&quot;")
+                .replaceAll("'", "&#039;");
+        }
 
         function selectSetupMode(element) {
             document.querySelectorAll("#setup-mode-grid .mode-card").forEach(card => card.classList.remove("active"));
@@ -283,6 +342,11 @@
 
             if (!userIn || !roomIn) {
                 alert("يرجى كتابة الاسم وكود الغرفة!");
+                return;
+            }
+
+            if (!db) {
+                alert("تعذر الاتصال بالخادم المباشر. يرجى التحقق من اتصال الإنترنت.");
                 return;
             }
 
@@ -308,12 +372,37 @@
                         myBudget = settings.initialBudget;
                         document.getElementById('budget').innerText = myBudget;
                     }
+                    updateBudgetStatus();
                     if (isAdmin) {
                         document.getElementById('game-mode-input').value = currentGameMode;
                         document.getElementById('target-position-input').value = targetPosition;
                     }
                     updateModeBadge();
                 }
+            });
+
+            db.ref(`rooms/${currentRoom}/round`).on('value', snapshot => {
+                currentRound = snapshot.val() || 0;
+                document.getElementById('round-number').innerText = currentRound;
+            });
+
+            db.ref(`rooms/${currentRoom}/usedPlayers`).on('value', snapshot => {
+                let available = realAndIconPlayers.filter(p => !snapshot.val()?.includes(p.id));
+                if (currentGameMode === "challenge") {
+                    available = available.filter(p => p.pos === targetPosition);
+                } else if (currentGameMode === "star") {
+                    available = available.filter(p => p.rating >= 88);
+                } else if (currentGameMode === "rookie") {
+                    available = available.filter(p => p.rating <= 87);
+                } else if (currentGameMode === "legend") {
+                    available = available.filter(p => p.rating >= 93);
+                }
+                document.getElementById('players-left').innerText = available.length;
+            });
+
+            db.ref(`rooms/${currentRoom}/auctionHistory`).limitToLast(8).on('value', snapshot => {
+                auctionHistory = snapshot.val() ? Object.values(snapshot.val()).reverse() : [];
+                renderMatchHistory();
             });
 
             db.ref(`rooms/${currentRoom}/settings`).once('value', snapshot => {
@@ -335,7 +424,7 @@
                 const users = snapshot.val();
                 const container = document.getElementById('room-users');
                 if (users) {
-                    container.innerHTML = Object.values(users).map(u => `<span class="user-tag">${u.name} (💰${u.budget}M)</span>`).join('');
+                    container.innerHTML = Object.values(users).map(u => `<span class="user-tag">${escapeHtml(u.name)} (💰${escapeHtml(u.budget)}M)</span>`).join('');
                 }
             });
 
@@ -345,7 +434,7 @@
                 box.innerHTML = '';
                 if (chats) {
                     Object.values(chats).forEach(c => {
-                        box.innerHTML += `<div class="chat-msg"><b>${c.user}:</b> ${c.text}</div>`;
+                        box.innerHTML += `<div class="chat-msg"><b>${escapeHtml(c.user)}:</b> ${escapeHtml(c.text)}</div>`;
                     });
                     box.scrollTop = box.scrollHeight;
                 }
@@ -416,6 +505,7 @@
                         addPlayerToTeam(compPlayer);
                         sendChat(`🎁 تعويض: حصلت على ${compPlayer.name}!`);
                     }
+                    updateBudgetStatus();
                 });
             });
         }
@@ -425,6 +515,10 @@
             if (!badge) return;
 
             badge.className = "mode-badge";
+            [1, 5, 10, 20].forEach(amount => {
+                const button = document.getElementById(`btn-${amount}`);
+                if (button) button.innerText = `+${currentGameMode === "double" ? amount * 2 : amount}M`;
+            });
             if (currentGameMode === "blind") {
                 badge.classList.add("blind");
                 badge.innerText = "🕶️ مزايدة سرية";
@@ -434,6 +528,15 @@
             } else if (currentGameMode === "star") {
                 badge.classList.add("star");
                 badge.innerText = "⭐ نجوم فقط: 88+";
+            } else if (currentGameMode === "rookie") {
+                badge.classList.add("rookie");
+                badge.innerText = "🌱 مواهب صاعدة: 87-";
+            } else if (currentGameMode === "legend") {
+                badge.classList.add("legend");
+                badge.innerText = "👑 أساطير: 93+";
+            } else if (currentGameMode === "double") {
+                badge.classList.add("double");
+                badge.innerText = "💥 المزايدة المضاعفة";
             } else {
                 badge.innerText = "🏛️ مزاد كلاسيكي";
             }
@@ -462,6 +565,7 @@
             }
 
             auctionStarted = true;
+            db.ref(`rooms/${currentRoom}/round`).transaction(current => (current || 0) + 1);
             db.ref(`rooms/${currentRoom}/usedPlayers`).once('value', snapshot => {
                 const used = snapshot.val() || [];
                 let available = realAndIconPlayers.filter(p => !used.includes(p.id));
@@ -469,12 +573,10 @@
                     available = available.filter(p => p.pos === targetPosition);
                 } else if (currentGameMode === "star") {
                     available = available.filter(p => p.rating >= 88);
-                }
-
-                if (currentGameMode === "challenge") {
-                    available = available.filter(p => p.pos === targetPosition);
-                } else if (currentGameMode === "star") {
-                    available = available.filter(p => p.rating >= 88);
+                } else if (currentGameMode === "rookie") {
+                    available = available.filter(p => p.rating <= 87);
+                } else if (currentGameMode === "legend") {
+                    available = available.filter(p => p.rating >= 93);
                 }
 
                 if (available.length === 0) {
@@ -501,6 +603,7 @@
                     endTime: endTime,
                     active: true
                 });
+                auctionEnding = false;
             });
         }
 
@@ -508,16 +611,23 @@
             if (!currentAuctionData || !currentAuctionData.active) return;
             if (currentAuctionData.highestBidder === currentUser) return;
 
-            const newBid = currentAuctionData.highestBid + amount;
+            const effectiveAmount = currentGameMode === "double" ? amount * 2 : amount;
+            const newBid = currentAuctionData.highestBid + effectiveAmount;
             if (newBid > myBudget) {
                 alert("ميزانيتك لا تكفي!");
                 return;
             }
 
-            db.ref(`rooms/${currentRoom}/auction`).update({
-                highestBid: newBid,
-                highestBidder: currentUser
+            db.ref(`rooms/${currentRoom}/auction`).transaction(auction => {
+                if (!auction || !auction.active || auction.highestBidder === currentUser) return auction;
+                const increment = currentGameMode === "double" ? effectiveAmount : amount;
+                const bid = auction.highestBid + increment;
+                if (bid > myBudget) return auction;
+                auction.highestBid = bid;
+                auction.highestBidder = currentUser;
+                return auction;
             });
+            updateBudgetStatus();
         }
 
         function sealDeal() {
@@ -561,7 +671,8 @@
         }
 
         function endAuction() {
-            if (!currentAuctionData || !currentAuctionData.active) return;
+            if (auctionEnding || !currentAuctionData || !currentAuctionData.active) return;
+            auctionEnding = true;
             
             db.ref(`rooms/${currentRoom}/auction/active`).set(false);
             
@@ -600,10 +711,61 @@
                     timestamp: Date.now()
                 });
 
+                db.ref(`rooms/${currentRoom}/auctionHistory`).push({
+                    player: mainPlayer.name,
+                    position: mainPlayer.pos,
+                    rating: mainPlayer.rating,
+                    winner: winner || "لا أحد",
+                    price: price || 0,
+                    timestamp: Date.now()
+                });
+
                 setTimeout(() => {
                     startNextAuction();
                 }, 3000);
             });
+        }
+
+        function renderMatchHistory() {
+            const historyDiv = document.getElementById('match-history');
+            if (!historyDiv) return;
+
+            if (auctionHistory.length === 0) {
+                historyDiv.innerHTML = "لا توجد صفقات حتى الآن";
+                return;
+            }
+
+            historyDiv.innerHTML = auctionHistory.map(item => {
+                const won = item.winner === currentUser;
+                const lossClass = item.winner ? "" : " lost";
+                return `<div class="history-item${lossClass}">
+                    <span><b>${escapeHtml(item.player)}</b><br><small>${escapeHtml(item.position)} · ⭐${escapeHtml(item.rating)}</small></span>
+                    <span>${item.winner ? `فاز ${escapeHtml(item.winner)}` : "بدون فائز"}<br><b>${escapeHtml(item.price)}M$</b></span>
+                </div>`;
+            }).join("");
+        }
+
+        function toggleMatchHistory() {
+            const wrap = document.getElementById('match-history-wrap');
+            const toggle = document.getElementById('history-toggle');
+            const hidden = wrap.classList.toggle('hidden');
+            toggle.innerText = hidden ? "إظهار السجل" : "إخفاء السجل";
+        }
+
+        function updateBudgetStatus() {
+            const status = document.getElementById('budget-warning');
+            if (!status) return;
+
+            if (myBudget <= 20) {
+                status.innerText = "حرجة";
+                status.style.color = "#ef4444";
+            } else if (myBudget <= 60) {
+                status.innerText = "منخفضة";
+                status.style.color = "#f59e0b";
+            } else {
+                status.innerText = "آمنة";
+                status.style.color = "#10b981";
+            }
         }
 
         function addPlayerToTeam(player) {
@@ -625,7 +787,7 @@
                 teamCount: myTeam.length
             });
             
-            confetti({ particleCount: 50, spread: 60 });
+            if (window.confetti) confetti({ particleCount: 50, spread: 60 });
         }
 
         function sendChat(text) {
@@ -639,7 +801,10 @@
                 classic: "🏛️ مزاد كلاسيكي",
                 blind: "🕶️ مزايدة سرية",
                 challenge: `🎯 تحدي مركز ${targetPosition}`,
-                star: "⭐ نجوم فقط"
+                star: "⭐ نجوم فقط",
+                rookie: "🌱 مواهب صاعدة",
+                legend: "👑 أساطير",
+                double: "💥 المزايدة المضاعفة"
             };
             document.querySelector('#leaderboard-screen h3').innerText = `🏆 الترتيب الحالي - ${modeTitles[currentGameMode] || modeTitles.classic}`;
             db.ref(`rooms/${currentRoom}/users`).once('value', snapshot => {
@@ -649,7 +814,7 @@
                 if (users) {
                     const sorted = Object.values(users).sort((a,b) => (b.rating || 0) - (a.rating || 0));
                     sorted.forEach((u, index) => {
-                        list.innerHTML += `<div class="chat-msg"><b>#${index+1} ${u.name}</b> (${u.role}) - ⭐${u.rating || 0} | 💰${u.budget}M$ | 👟${u.teamCount || 0}</div>`;
+                        list.innerHTML += `<div class="chat-msg"><b>#${index+1} ${escapeHtml(u.name)}</b> (${escapeHtml(u.role)}) - ⭐${escapeHtml(u.rating || 0)} | 💰${escapeHtml(u.budget)}M$ | 👟${escapeHtml(u.teamCount || 0)}</div>`;
                     });
                 }
             });
