@@ -108,7 +108,6 @@
         .bench-action.selected { background:#0284c7; }
         .competition-card { margin-top:10px; padding:12px; background:linear-gradient(145deg,#152b46,#0c1928); border:1px solid #315985; border-radius:15px; text-align:right; box-shadow:0 12px 26px #0002; }
         .competition-card h4 { margin:2px 0 7px; color:#dcecff; }
-        .competition-card button { display:none; margin-top:8px; background:linear-gradient(120deg,#0f9f73,#16c28e); border:0; font-weight:800; }
         .competition-card h4 { margin:2px 0 6px; color:#bfdbfe; }
         .competition-status { color:#cbd5e1; font-size:12px; }
         .competition-table { display:grid; gap:5px; margin-top:8px; }
@@ -351,7 +350,7 @@
             <!-- التشكيلة -->
             <div class="pitch-box">
                 <div style="display:flex; justify-content:space-between;">
-                    <b>تشكيلة اللاعب (<span id="team-count">0</span>):</b>
+                    <b>فريقي (<span id="team-count">0/18</span>):</b>
                     <span style="color:var(--gold);">⭐ التقييم: <span id="team-rating">0</span></span>
                 </div>
                 <div class="formation-tools">
@@ -380,7 +379,6 @@
             <div class="competition-card">
                 <h4>🤖 بطولة الفرق</h4>
                 <div id="competition-status" class="competition-status">أكمل فريقين من 11 لاعبًا لبدء البطولة.</div>
-                <button id="competition-start" onclick="startCompetitionNow()">▶️ ابدأ البطولة الآن</button>
                 <div id="competition-results"></div>
             </div>
 
@@ -592,7 +590,9 @@
         let roomUsersData = {};
         let roomSquadsData = {};
         let competitionData = null;
-        const MAX_SQUAD_SIZE = 11;
+        const STARTING_XI_SIZE = 11;
+        const MAX_SQUAD_SIZE = 18;
+        let competitionRecoveryInterval = null;
 
         function escapeHtml(value) {
             return String(value)
@@ -782,23 +782,32 @@
                     container.innerHTML = "لا يوجد لاعبون متصلون";
                 }
                 renderCompetition();
-                if (isAdmin) maybeStartCompetition();
+                maybeStartCompetition();
             });
 
             db.ref(`rooms/${currentRoom}/squads`).on('value', snapshot => {
                 roomSquadsData = snapshot.val() || {};
                 renderCompetition();
-                if (isAdmin) maybeStartCompetition();
+                maybeStartCompetition();
             });
 
             db.ref(`rooms/${currentRoom}/competition`).on('value', snapshot => {
                 competitionData = snapshot.val();
                 renderCompetition();
-                if (isAdmin && competitionData?.status === "running" &&
+                if (competitionData?.status === "running" &&
                     Date.now() - Number(competitionData.startedAt || 0) >= 45000) {
                     maybeStartCompetition(true);
                 }
             });
+
+            if (!competitionRecoveryInterval) {
+                competitionRecoveryInterval = setInterval(() => {
+                    if (competitionData?.status === "running" &&
+                        Date.now() - Number(competitionData.startedAt || 0) >= 45000) {
+                        maybeStartCompetition(true);
+                    }
+                }, 15000);
+            }
 
             db.ref(`rooms/${currentRoom}/chat`).limitToLast(5).on('value', snapshot => {
                 const chats = snapshot.val();
@@ -1072,7 +1081,7 @@
         function placeBid(amount) {
             if (!currentAuctionData || !currentAuctionData.active) return;
             if (myTeam.length >= MAX_SQUAD_SIZE) {
-                showToast("اكتمل فريقك من 11 لاعبًا؛ لا يمكنك المزايدة.");
+                showToast(`اكتمل فريقك من ${MAX_SQUAD_SIZE} لاعبًا؛ لا يمكنك المزايدة.`);
                 return;
             }
             if (currentAuctionData.highestBidder === currentUser) return;
@@ -1509,18 +1518,6 @@
             if (!status || !results) return;
 
             const completeTeams = getCompetitionTeams(roomUsersData, roomSquadsData);
-            const startButton = document.getElementById('competition-start');
-            const staleRun = competitionData?.status === "running" &&
-                Date.now() - Number(competitionData.startedAt || 0) >= 45000;
-            const canStart = isAdmin && completeTeams.length >= 2 &&
-                (competitionData?.status !== "complete") &&
-                (competitionData?.status !== "running" || staleRun);
-            if (startButton) {
-                startButton.style.display = canStart ? "block" : "none";
-                startButton.innerText = competitionData?.status === "error" || competitionData?.status === "running"
-                    ? "🔄 أعد تشغيل البطولة"
-                    : "▶️ ابدأ البطولة الآن";
-            }
             if (competitionData?.status === "complete") {
                 status.innerText = "🏆 انتهت البطولة! هذه نتائج الفرق المكتملة:";
                 renderCompetitionResult(competitionData, results);
@@ -1553,7 +1550,7 @@
         }
 
         function getSelectedSquad(squad, lineup) {
-            if (!Array.isArray(lineup)) return squad.slice(0, 11);
+            if (!Array.isArray(lineup)) return squad.slice(0, STARTING_XI_SIZE);
             const playersById = new Map(squad.map(player => [String(player.id), player]));
             const usedPlayers = new Set();
             const starters = lineup.map(playerId => {
@@ -1562,7 +1559,7 @@
                 usedPlayers.add(String(player.id));
                 return player;
             }).filter(Boolean);
-            return starters.length === 11 ? starters : squad.slice(0, 11);
+            return starters.length === STARTING_XI_SIZE ? starters : squad.slice(0, STARTING_XI_SIZE);
         }
 
         function getCompetitionTeams(users = roomUsersData, squads = roomSquadsData) {
@@ -1573,7 +1570,7 @@
                 const squad = deduplicatePlayers(savedSquad).slice(0, MAX_SQUAD_SIZE);
                 return { id, user, squad };
             }).filter(team =>
-                team.user.role !== "آدمن" && team.squad.length === MAX_SQUAD_SIZE
+                team.user.role !== "آدمن" && team.squad.length >= STARTING_XI_SIZE
             );
         }
 
@@ -1631,7 +1628,7 @@
         }
 
         function maybeStartCompetition(force = false) {
-            if (!isAdmin || !db || !currentRoom) return;
+            if (!db || !currentRoom) return;
             if (getCompetitionTeams().length < 2) {
                 renderCompetition();
                 return;
@@ -1654,10 +1651,6 @@
                     finishCompetition(runId);
                 }
             });
-        }
-
-        function startCompetitionNow() {
-            maybeStartCompetition(true);
         }
 
         async function finishCompetition(runId) {
@@ -1758,7 +1751,7 @@
                 persistMyTeam(avgRating);
             }
             if (myTeam.length >= MAX_SQUAD_SIZE) {
-                showToast("اكتمل فريقك: الحد الأقصى 11 لاعبًا.");
+                showToast(`اكتمل فريقك: الحد الأقصى ${MAX_SQUAD_SIZE} لاعبًا.`);
                 return false;
             }
             const canonicalName = getCanonicalPlayerName(player.name);
