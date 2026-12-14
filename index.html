@@ -107,6 +107,10 @@
         .bench-action { width:auto; min-height:29px; margin:2px 0; padding:4px 7px; border-radius:7px; background:#235d83; font-size:9px; box-shadow:none; }
         .bench-action.selected { background:#0284c7; }
         .competition-card { margin-top:10px; padding:12px; background:linear-gradient(145deg,#152b46,#0c1928); border:1px solid #315985; border-radius:15px; text-align:right; box-shadow:0 12px 26px #0002; }
+        .ai-coach-card { margin-top:8px; padding:9px 10px; border-radius:10px; border:1px solid #4f46e5; background:linear-gradient(135deg,#1e1b4b,#172554); text-align:right; font-size:11px; color:#e0e7ff; }
+        .ready-panel { margin:8px 0; padding:9px; border:1px solid #315985; border-radius:11px; background:#0c1928; }
+        .ready-panel button { max-width:220px; background:linear-gradient(135deg,#059669,#10b981); }
+        .ready-panel button.not-ready { background:linear-gradient(135deg,#334155,#475569); }
         .competition-card h4 { margin:2px 0 7px; color:#dcecff; }
         .competition-card h4 { margin:2px 0 6px; color:#bfdbfe; }
         .competition-status { color:#cbd5e1; font-size:12px; }
@@ -179,52 +183,21 @@
             <div class="roster-source"><b>🌍 قاعدة اللاعبين:</b> <span id="roster-status">تحميل لاعبي كأس العالم والنجوم المدمجين...</span><br>
                 بيانات كأس العالم من <a href="https://github.com/kingmimi950-cyber/football-datasets/tree/main/datasets/worldcup" target="_blank" rel="noopener noreferrer">football-datasets</a>، Joshua C. Fjelstul؛ <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>. تقييمهم تقديري حسب عدد البطولات.
             </div>
-            <div id="setup-mode-grid" class="mode-grid">
-                <div class="mode-card active" data-mode="classic" onclick="selectSetupMode(this)">
-                    <strong>🏛️ مزاد كلاسيكي</strong>
-                    <small>المزايدة والإدارة المعتادة</small>
-                </div>
-                <div class="mode-card" data-mode="blind" onclick="selectSetupMode(this)">
-                    <strong>🕶️ مزايدة سرية</strong>
-                    <small>الأعلى والمزايد مخفيان</small>
-                </div>
-                <div class="mode-card" data-mode="challenge" onclick="selectSetupMode(this)">
-                    <strong>🎯 تحدي مركز</strong>
-                    <small>لاعبون لمركز محدد فقط</small>
-                </div>
-                <div class="mode-card" data-mode="star" onclick="selectSetupMode(this)">
-                    <strong>⭐ نجوم فقط</strong>
-                    <small>نجوم بتقييم 88 فما فوق</small>
-                </div>
-                <div class="mode-card" data-mode="rookie" onclick="selectSetupMode(this)">
-                    <strong>🌱 مواهب صاعدة</strong>
-                    <small>لاعبون بتقييم 87 أو أقل</small>
-                </div>
-                <div class="mode-card" data-mode="legend" onclick="selectSetupMode(this)">
-                    <strong>👑 أساطير</strong>
-                    <small>أساطير بتقييم 93 فما فوق</small>
-                </div>
-                <div class="mode-card" data-mode="double" onclick="selectSetupMode(this)">
-                    <strong>💥 المزايدة المضاعفة</strong>
-                    <small>كل مزايدة تضاعف الزيادة المختارة</small>
-                </div>
-                <div class="mode-card" data-mode="flash" onclick="selectSetupMode(this)">
-                    <strong>⚡ مزاد البرق</strong>
-                    <small>صفقات سريعة بوقت 10 ثوانٍ</small>
-                </div>
-                <div class="mode-card" data-mode="golden" onclick="selectSetupMode(this)">
-                    <strong>✨ القرعة الذهبية</strong>
-                    <small>لاعب عشوائي يضاعف نقاطه</small>
-                </div>
-                <div class="mode-card" data-mode="balanced" onclick="selectSetupMode(this)">
-                    <strong>🧩 التشكيلة المتوازنة</strong>
-                    <small>اكمل مركزًا ناقصًا في فريقك</small>
-                </div>
-                <div class="mode-card" data-mode="survival" onclick="selectSetupMode(this)">
-                    <strong>🏁 وضع البقاء</strong>
-                    <small>اللاعب صاحب الفريق الأقوى يفوز</small>
-                </div>
-            </div>
+            <label for="setup-mode-select" style="display:block;text-align:right;margin:8px 2px 3px;font-weight:bold;">نمط اللعب</label>
+            <select id="setup-mode-select" onchange="selectSetupMode(this)">
+                <option value="classic">🏛️ مزاد كلاسيكي</option>
+                <option value="blind">🕶️ مزايدة سرية</option>
+                <option value="challenge">🎯 تحدي مركز</option>
+                <option value="star">⭐ نجوم فقط</option>
+                <option value="rookie">🌱 مواهب صاعدة</option>
+                <option value="legend">👑 أساطير</option>
+                <option value="double">💥 المزايدة المضاعفة</option>
+                <option value="flash">⚡ مزاد البرق</option>
+                <option value="golden">✨ القرعة الذهبية</option>
+                <option value="balanced">🧩 التشكيلة المتوازنة</option>
+                <option value="survival">🏁 وضع البقاء</option>
+                <option value="tournament">🏆 بطولة الفرق</option>
+            </select>
             <button onclick="joinGame(false)">دخول كـ لاعب</button>
             <button onclick="joinGame(true)" style="background: var(--purple);">دخول كـ آدمن (متحكم)</button>
         </div>
@@ -240,6 +213,10 @@
             <div class="members-box">
                 <b>👥 المتواجدون بالروم:</b>
                 <div id="room-users" style="margin-top:4px;">جاري الاتصال...</div>
+            </div>
+            <div id="ready-panel" class="ready-panel">
+                <button id="ready-button" onclick="toggleReady()">أنا جاهز للمزاد</button>
+                <div id="ready-status" style="margin-top:6px;color:#cbd5e1;font-size:12px;">بانتظار جاهزية اللاعبين...</div>
             </div>
 
             <!-- تحكم الآدمن والإعدادات -->
@@ -270,6 +247,7 @@
                             <option value="golden">القرعة الذهبية</option>
                             <option value="balanced">التشكيلة المتوازنة</option>
                             <option value="survival">وضع البقاء</option>
+                            <option value="tournament">بطولة الفرق</option>
                         </select>
                     </div>
                     <div>
@@ -366,6 +344,7 @@
                 <div class="chemistry-bar">
                     <span>الانسجام</span><div><i id="chemistry-fill"></i></div><strong id="chemistry-score">0%</strong>
                 </div>
+                <div id="ai-coach-card" class="ai-coach-card">🤖 المدرب الذكي: استلم 11 لاعبًا ليحلل التشكيلة الأساسية.</div>
                 <div id="stadium" class="stadium">
                     <div class="half-line"></div>
                     <div id="stadium-empty" class="stadium-empty">🏟️ استلم لاعبين لتعبئة الملعب</div>
@@ -580,6 +559,7 @@
         let setupMode = "classic";
         let currentGameMode = "classic";
         let targetPosition = "ST";
+        let playerReady = false;
         let auctionHistory = [];
         let currentRound = 0;
         let auctionEnding = false;
@@ -655,9 +635,7 @@
         }
 
         function selectSetupMode(element) {
-            document.querySelectorAll("#setup-mode-grid .mode-card").forEach(card => card.classList.remove("active"));
-            element.classList.add("active");
-            setupMode = element.dataset.mode;
+            setupMode = element?.value || element?.dataset?.mode || "classic";
         }
 
         function joinGame(adminStatus) {
@@ -683,6 +661,7 @@
             document.getElementById('room-txt').innerText = "غرفة: " + currentRoom;
 
             if (isAdmin) document.getElementById('admin-panel').classList.remove('hidden');
+            if (isAdmin) document.getElementById('ready-panel').classList.add('hidden');
 
             db.ref(`rooms/${currentRoom}/settings`).on('value', snapshot => {
                 const settings = snapshot.val();
@@ -770,7 +749,8 @@
                     teamCount: myTeam.length,
                     squad: myTeam,
                     formation: currentFormation,
-                    lineup: lineupSlots.filter(playerId => playerId !== null)
+                    lineup: lineupSlots.filter(playerId => playerId !== null),
+                    ready: isAdmin ? true : false
                 }).then(() => persistLineup()).then(() => userRef.onDisconnect().remove());
                 startNextAuction();
             }).catch(error => {
@@ -786,8 +766,19 @@
                     container.innerHTML = Object.entries(users).map(([key, user]) => {
                         const name = getUserDisplayName(user, key);
                         const budget = Number.isFinite(Number(user?.budget)) ? Number(user.budget) : "--";
-                        return `<span class="user-tag">${escapeHtml(name)} · 💰${escapeHtml(budget)}M</span>`;
+                        const readyLabel = user?.role === "آدمن"
+                            ? "⚙️ آدمن"
+                            : (user?.ready ? "✅ جاهز" : "⌛ ينتظر");
+                        return `<span class="user-tag">${escapeHtml(name)} · 💰${escapeHtml(budget)}M · ${readyLabel}</span>`;
                     }).join('');
+                    updateReadyStatus(users);
+                    if (!isAdmin) {
+                        const me = users[currentUser];
+                        playerReady = Boolean(me?.ready);
+                        const button = document.getElementById('ready-button');
+                        button.classList.toggle('not-ready', !playerReady);
+                        button.innerText = playerReady ? "إلغاء الجاهزية" : "أنا جاهز للمزاد";
+                    }
                 } else {
                     container.innerHTML = "لا يوجد لاعبون متصلون";
                 }
@@ -963,6 +954,9 @@
             } else if (currentGameMode === "survival") {
                 badge.classList.add("survival");
                 badge.innerText = "🏁 وضع البقاء";
+            } else if (currentGameMode === "tournament") {
+                badge.classList.add("challenge");
+                badge.innerText = "🏆 بطولة الفرق";
             } else {
                 badge.innerText = "🏛️ مزاد كلاسيكي";
             }
@@ -1013,7 +1007,8 @@
                         teamCount: 0,
                         squad: [],
                         lineup: [],
-                        formation: "4-3-3"
+                        formation: "4-3-3",
+                        ready: user?.role === "آدمن"
                     })
                 );
 
@@ -1041,6 +1036,12 @@
                 document.getElementById('team-count').innerText = `0/${MAX_SQUAD_SIZE}`;
                 document.getElementById('team-rating').innerText = "0";
                 document.getElementById('win-streak').innerText = "0 🔥";
+                playerReady = false;
+                if (!isAdmin) {
+                    const readyButton = document.getElementById('ready-button');
+                    readyButton.classList.add('not-ready');
+                    readyButton.innerText = "أنا جاهز للمزاد";
+                }
                 renderMyTeam();
                 persistMyTeam(0);
                 showToast("تم إنهاء الجولة وبدء تجهيز مزاد جديد.");
@@ -1061,6 +1062,22 @@
                 const squads = squadsSnapshot.val() || {};
                 const players = Object.entries(users)
                     .filter(([, user]) => user?.role !== "آدمن");
+                if (players.length === 0) {
+                    db.ref(`rooms/${currentRoom}/auctionPhase`).set("waiting");
+                    document.getElementById('auction-area').classList.add('hidden');
+                    showToast("بانتظار دخول لاعب واحد على الأقل.");
+                    return;
+                }
+                const waitingPlayers = players.filter(([, user]) => user?.ready !== true);
+                if (waitingPlayers.length > 0) {
+                    db.ref(`rooms/${currentRoom}/auctionPhase`).set("waiting");
+                    db.ref(`rooms/${currentRoom}/auction`).transaction(current =>
+                        current?.active ? { ...current, active: false, cancelled: true } : current
+                    );
+                    document.getElementById('auction-area').classList.add('hidden');
+                    showToast(`بانتظار جاهزية ${waitingPlayers.length} لاعب.`);
+                    return;
+                }
                 const allTeamsComplete = players.length > 0 && players.every(([userId, user]) => {
                     const squad = Array.isArray(squads[userId])
                         ? squads[userId]
@@ -1707,7 +1724,9 @@
                 .map(({ id, user, squad: fullSquad }) => {
                     const squad = getSelectedSquad(fullSquad, user.lineup);
                     const strength = squad.reduce((sum, player) => sum + (Number(player.rating) || 0), 0) / squad.length;
-                    return { id, name: getUserDisplayName(user, id), squad, strength, played: 0, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0, points: 0 };
+                    const ai = calculateAIFormationAnalysis(fullSquad, user.lineup);
+                    const aiStrength = ai.score || strength;
+                    return { id, name: getUserDisplayName(user, id), squad, strength: aiStrength, played: 0, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0, points: 0 };
                 });
             const matches = [];
 
@@ -1855,6 +1874,38 @@
             showToast.timeout = setTimeout(() => toast.classList.remove('show'), 2400);
         }
 
+        function calculateAIFormationAnalysis(squad, lineup) {
+            const team = deduplicatePlayers(squad).slice(0, MAX_SQUAD_SIZE);
+            const selectedIds = Array.isArray(lineup)
+                ? lineup.filter(Boolean).slice(0, STARTING_XI_SIZE).map(String)
+                : [];
+            const starters = selectedIds.map(id => team.find(player => String(player.id) === id)).filter(Boolean);
+            if (starters.length < STARTING_XI_SIZE) {
+                return {
+                    score: team.length ? Math.min(55, team.length * 3) : 0,
+                    summary: `اكمل التشكيلة الأساسية ${starters.length}/${STARTING_XI_SIZE} لاعبًا قبل بدء الذكاء الاصطناعي.`
+                };
+            }
+
+            const average = starters.reduce((sum, player) => sum + (Number(player.rating) || 0), 0) / starters.length;
+            const corePositions = ["GK", "CB", "CM", "ST"];
+            const covered = corePositions.filter(position =>
+                starters.some(player => player.pos === position)
+            ).length;
+            const countries = new Set(starters.map(player => player.country).filter(Boolean)).size;
+            let score = Math.round(average + covered * 3 - Math.max(0, STARTING_XI_SIZE - covered));
+            if (countries > 0 && countries < 4) score += 2;
+            score = Math.max(0, Math.min(100, score));
+
+            const missing = corePositions.filter(position =>
+                !starters.some(player => player.pos === position)
+            );
+            const summary = missing.length
+                ? `الاحتياج الأساسي: ${missing.join("، ")}. التحليل مستقر إلى حد ما.`
+                : `تغطية مراكز كاملة ومتوسط التشكيلة ${Math.round(average)}.`;
+            return { score, summary };
+        }
+
         function renderMyTeam() {
             myTeam = deduplicatePlayers(myTeam).slice(0, MAX_SQUAD_SIZE);
             lineupSlots = normalizeLineupSlots(lineupSlots, myTeam);
@@ -1866,6 +1917,9 @@
             document.getElementById('my-team').innerHTML = myTeam.length
                 ? myTeam.map(player => `<span class="player-tag"><b>${escapeHtml(player.pos)}</b>: ${escapeHtml(player.name)} (${escapeHtml(player.rating)})</span>`).join(' ')
                 : "لا يوجد لاعبين بعد";
+            const aiAnalysis = calculateAIFormationAnalysis(myTeam, lineupSlots);
+            document.getElementById('ai-coach-card').innerHTML =
+                `🤖 <b>المدرب الذكي:</b> درجة التشكيلة ${aiAnalysis.score}/100 · ${escapeHtml(aiAnalysis.summary)}`;
             renderStadium();
             return avgRating;
         }
@@ -1939,7 +1993,8 @@
                 flash: "⚡ مزاد البرق",
                 golden: "✨ القرعة الذهبية",
                 balanced: "🧩 التشكيلة المتوازنة",
-                survival: "🏁 وضع البقاء"
+                survival: "🏁 وضع البقاء",
+                tournament: "🏆 بطولة الفرق"
             };
             document.querySelector('#leaderboard-screen h3').innerText = `🏆 الترتيب الحالي - ${modeTitles[currentGameMode] || modeTitles.classic}`;
             db.ref(`rooms/${currentRoom}/users`).once('value', snapshot => {
@@ -1959,6 +2014,30 @@
 
         function closeLeaderboard() {
             document.getElementById('leaderboard-screen').classList.add('hidden');
+        }
+
+        function toggleReady() {
+            if (!db || !currentRoom || !currentUser || isAdmin) return;
+            playerReady = !playerReady;
+            db.ref(`rooms/${currentRoom}/users/${currentUser}/ready`).set(playerReady).then(() => {
+                showToast(playerReady ? "أنت جاهز للمزاد." : "تم إلغاء جاهزيتك.");
+                if (playerReady) startNextAuction();
+            }).catch(error => {
+                playerReady = !playerReady;
+                console.error("Could not update ready status:", error);
+                showToast("تعذر تحديث حالة الجاهزية.");
+            });
+        }
+
+        function updateReadyStatus(users) {
+            const players = Object.values(users || {}).filter(user => user?.role !== "آدمن");
+            const readyCount = players.filter(user => user?.ready === true).length;
+            const status = document.getElementById('ready-status');
+            if (status) {
+                status.innerText = players.length
+                    ? `الجاهزية: ${readyCount}/${players.length}`
+                    : "بانتظار دخول اللاعبين...";
+            }
         }
     </script>
 </body>
