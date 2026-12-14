@@ -287,6 +287,7 @@
                     </div>
                 </div>
                 <button onclick="saveAdminSettings()" style="background:var(--blue); font-size:12px; padding:6px; margin-bottom:8px;">تطبيق الإعدادات</button>
+                <button onclick="resetAndStartNewAuction()" style="background:linear-gradient(135deg,#059669,#10b981); font-size:12px; padding:8px; margin-bottom:8px;">🔄 إنهاء الجولة وبدء مزاد جديد</button>
                 <small>تبدأ المزادات وتنتهي تلقائيًا؛ لا حاجة لحسم الصفقة يدويًا.</small>
             </div>
 
@@ -376,7 +377,7 @@
 
             <div class="competition-card">
                 <h4>🤖 بطولة الفرق</h4>
-                <div id="competition-status" class="competition-status">أكمل فريقين من 11 لاعبًا لبدء البطولة.</div>
+                <div id="competition-status" class="competition-status">أكمل فريقين من 18 لاعبًا لبدء البطولة.</div>
                 <div id="competition-results"></div>
             </div>
 
@@ -906,10 +907,7 @@
                     if (resData.winner === currentUser) {
                         myBudget -= resData.price;
                         addPlayerToTeam(resData.mainPlayer);
-                        if (resData.winnerBonusPlayer) addPlayerToTeam(resData.winnerBonusPlayer, false);
-                        sendChat(resData.winnerBonusPlayer
-                            ? `🎉 فزت بـ ${resData.mainPlayer.name} وحصلت على لاعب عشوائي: ${resData.winnerBonusPlayer.name}!`
-                            : `🎉 فزت بـ ${resData.mainPlayer.name} مقابل ${resData.price}M$`);
+                        sendChat(`🎉 فزت بـ ${resData.mainPlayer.name} مقابل ${resData.price}M$`);
                     } 
                     else if (!isAdmin && resData.loserCompensations && resData.loserCompensations[currentUser]) {
                         const compPlayer = resData.loserCompensations[currentUser];
@@ -996,14 +994,105 @@
             });
         }
 
+        function resetAndStartNewAuction() {
+            if (!isAdmin || !db || !currentRoom) return;
+            if (!confirm("هل تريد إنهاء الجولة الحالية وإعادة جميع الفرق والبدء بمزاد جديد؟")) return;
+
+            Promise.all([
+                db.ref(`rooms/${currentRoom}/users`).once("value"),
+                db.ref(`rooms/${currentRoom}/settings`).once("value")
+            ]).then(([usersSnapshot, settingsSnapshot]) => {
+                const users = usersSnapshot.val() || {};
+                const settings = settingsSnapshot.val() || {};
+                const initialBudget = Number(settings.initialBudget) || 200;
+                myBudget = initialBudget;
+                const userResets = Object.entries(users).map(([userId, user]) =>
+                    db.ref(`rooms/${currentRoom}/users/${userId}`).update({
+                        budget: initialBudget,
+                        rating: 0,
+                        teamCount: 0,
+                        squad: [],
+                        lineup: [],
+                        formation: "4-3-3"
+                    })
+                );
+
+                return Promise.all([
+                    ...userResets,
+                    db.ref(`rooms/${currentRoom}/squads`).remove(),
+                    db.ref(`rooms/${currentRoom}/lineups`).remove(),
+                    db.ref(`rooms/${currentRoom}/usedPlayers`).remove(),
+                    db.ref(`rooms/${currentRoom}/auction`).remove(),
+                    db.ref(`rooms/${currentRoom}/auctionResult`).remove(),
+                    db.ref(`rooms/${currentRoom}/auctionHistory`).remove(),
+                    db.ref(`rooms/${currentRoom}/settledAuctions`).remove(),
+                    db.ref(`rooms/${currentRoom}/competition`).remove(),
+                    db.ref(`rooms/${currentRoom}/round`).set(0),
+                    db.ref(`rooms/${currentRoom}/auctionPhase`).set("open")
+                ]);
+            }).then(() => {
+                myTeam = [];
+                lineupSlots = Array(11).fill(null);
+                auctionHistory = [];
+                competitionData = null;
+                winStreak = 0;
+                missionWins = 0;
+                document.getElementById('budget').innerText = myBudget;
+                document.getElementById('team-count').innerText = `0/${MAX_SQUAD_SIZE}`;
+                document.getElementById('team-rating').innerText = "0";
+                document.getElementById('win-streak').innerText = "0 🔥";
+                renderMyTeam();
+                persistMyTeam(0);
+                showToast("تم إنهاء الجولة وبدء تجهيز مزاد جديد.");
+                setTimeout(startNextAuction, 800);
+            }).catch(error => {
+                console.error("Could not reset the auction round:", error);
+                showToast("تعذر بدء مزاد جديد.");
+            });
+        }
+
         function startNextAuction() {
+            if (!db || !currentRoom) return;
+            Promise.all([
+                db.ref(`rooms/${currentRoom}/users`).once("value"),
+                db.ref(`rooms/${currentRoom}/squads`).once("value")
+            ]).then(([usersSnapshot, squadsSnapshot]) => {
+                const users = usersSnapshot.val() || {};
+                const squads = squadsSnapshot.val() || {};
+                const players = Object.entries(users)
+                    .filter(([, user]) => user?.role !== "آدمن");
+                const allTeamsComplete = players.length > 0 && players.every(([userId, user]) => {
+                    const squad = Array.isArray(squads[userId])
+                        ? squads[userId]
+                        : (Array.isArray(user?.squad) ? user.squad : []);
+                    return deduplicatePlayers(squad).length >= MAX_SQUAD_SIZE;
+                });
+
+                if (allTeamsComplete) {
+                    db.ref(`rooms/${currentRoom}/auction`).transaction(current =>
+                        current?.active ? { ...current, active: false, cancelled: true } : current
+                    ).catch(error => console.error("Could not close completed auction:", error));
+                    db.ref(`rooms/${currentRoom}/auctionPhase`).set("closed");
+                    showToast(`اكتملت الفرق الـ${MAX_SQUAD_SIZE} لاعب؛ انتهى المزاد.`);
+                    return;
+                }
+
+                db.ref(`rooms/${currentRoom}/auctionPhase`).set("open");
+                continueStartingAuction();
+            }).catch(error => {
+                console.error("Could not check completed teams:", error);
+                continueStartingAuction();
+            });
+        }
+
+        function continueStartingAuction() {
             if (!db || !currentRoom) return;
             if (rosterLoading) {
                 if (currentRoom) {
                     const retry = setInterval(() => {
                         if (!rosterLoading) {
                             clearInterval(retry);
-                            startNextAuction();
+                            continueStartingAuction();
                         }
                     }, 500);
                 }
@@ -1217,7 +1306,6 @@
                 const used = Array.isArray(roomData.usedPlayers) ? roomData.usedPlayers : [];
                 
                 let loserCompensations = {};
-                let winnerBonusPlayer = null;
                 const savedSquads = roomData.squads || {};
                 const getSquad = userId => deduplicatePlayers(
                     Array.isArray(savedSquads[userId]) ? savedSquads[userId] : users[userId]?.squad
@@ -1238,17 +1326,6 @@
                     return pickRandomPlayer(unused.length ? unused : candidates);
                 };
 
-                if (winner) {
-                    const winningSquad = getSquad(winner);
-                    if (winningSquad.length < MAX_SQUAD_SIZE - 1) {
-                        winnerBonusPlayer = pickForSquad(winningSquad);
-                    }
-                    if (winnerBonusPlayer) {
-                        pickedThisRound.add(playerKey(winnerBonusPlayer));
-                        if (!used.some(usedId => String(usedId) === String(winnerBonusPlayer.id))) used.push(winnerBonusPlayer.id);
-                    }
-                }
-
                 Object.keys(users).forEach(uName => {
                     const uObj = users[uName];
                     const squad = getSquad(uName);
@@ -1267,7 +1344,6 @@
                     auctionId: auction.id || Date.now(),
                     winner: winner || null,
                     mainPlayer: mainPlayer,
-                    winnerBonusPlayer: winnerBonusPlayer,
                     price: price || 0,
                     loserCompensations: loserCompensations,
                     timestamp: Date.now()
@@ -1279,7 +1355,6 @@
                     rating: mainPlayer.rating,
                     winner: winner || "لا أحد",
                     price: price || 0,
-                    bonusPlayer: winnerBonusPlayer?.name || "",
                     timestamp: Date.now()
                     })
                 ];
@@ -1308,8 +1383,7 @@
                 const winner = item.winner && item.winner !== "لا أحد" ? item.winner : "";
                 const lossClass = winner ? "" : " lost";
                 return `<div class="history-item${lossClass}">
-                    <span><b>${escapeHtml(item.player || "لاعب مجهول")}</b><br><small>${escapeHtml(item.position || "--")} · ⭐${escapeHtml(item.rating ?? "--")}</small>
-                    ${item.bonusPlayer ? `<br><small class="bonus-label">🎁 ${escapeHtml(item.bonusPlayer)} هدية للفائز</small>` : ""}</span>
+                    <span><b>${escapeHtml(item.player || "لاعب مجهول")}</b><br><small>${escapeHtml(item.position || "--")} · ⭐${escapeHtml(item.rating ?? "--")}</small></span>
                     <span>${winner ? `فاز ${escapeHtml(winner)}` : "بدون فائز"}<br><b>${escapeHtml(item.price ?? 0)}M$</b></span>
                 </div>`;
             }).join("");
@@ -1578,7 +1652,10 @@
                 status.innerText = `تعذر تشغيل البطولة: ${competitionData.message || "خطأ غير معروف"}`;
                 results.innerHTML = "";
             } else {
-                status.innerText = `${completeTeams.length} فريقًا مكتملًا من 11 لاعبًا. تبدأ البطولة تلقائيًا عند اكتمال فريقين.`;
+                    const names = completeTeams
+                        .map(team => escapeHtml(getUserDisplayName(team.user, team.id)))
+                        .join(" · ");
+                    status.innerHTML = `${completeTeams.length} فريقًا مكتملًا من ${MAX_SQUAD_SIZE} لاعبًا.<br>${names ? `الفرق المكتملة: ${names}<br>` : ""}تبدأ البطولة تلقائيًا عند اكتمال فريقين.`;
                 results.innerHTML = "";
             }
         }
@@ -1621,7 +1698,7 @@
                 const squad = deduplicatePlayers(savedSquad).slice(0, MAX_SQUAD_SIZE);
                 return { id, user, squad };
             }).filter(team =>
-                team.user.role !== "آدمن" && team.squad.length >= STARTING_XI_SIZE
+                team.user.role !== "آدمن" && team.squad.length >= MAX_SQUAD_SIZE
             );
         }
 
