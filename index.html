@@ -106,7 +106,9 @@
         .bench-player.selected img { border-color:#38bdf8; box-shadow:0 0 0 3px #38bdf855; }
         .bench-action { width:auto; min-height:29px; margin:2px 0; padding:4px 7px; border-radius:7px; background:#235d83; font-size:9px; box-shadow:none; }
         .bench-action.selected { background:#0284c7; }
-        .competition-card { margin-top:10px; padding:10px; background:linear-gradient(145deg,#172554,#111827); border:1px solid #3b82f6; border-radius:12px; text-align:right; }
+        .competition-card { margin-top:10px; padding:12px; background:linear-gradient(145deg,#152b46,#0c1928); border:1px solid #315985; border-radius:15px; text-align:right; box-shadow:0 12px 26px #0002; }
+        .competition-card h4 { margin:2px 0 7px; color:#dcecff; }
+        .competition-card button { display:none; margin-top:8px; background:linear-gradient(120deg,#0f9f73,#16c28e); border:0; font-weight:800; }
         .competition-card h4 { margin:2px 0 6px; color:#bfdbfe; }
         .competition-status { color:#cbd5e1; font-size:12px; }
         .competition-table { display:grid; gap:5px; margin-top:8px; }
@@ -376,8 +378,9 @@
             </div>
 
             <div class="competition-card">
-                <h4>🤖 دوري الذكاء الاصطناعي</h4>
-                <div id="competition-status" class="competition-status">كوّن فريقًا من 11 لاعبًا؛ سيبدأ الدوري تلقائيًا عند اكتمال فريقين.</div>
+                <h4>🤖 بطولة الفرق</h4>
+                <div id="competition-status" class="competition-status">أكمل فريقين من 11 لاعبًا لبدء البطولة.</div>
+                <button id="competition-start" onclick="startCompetitionNow()">▶️ ابدأ البطولة الآن</button>
                 <div id="competition-results"></div>
             </div>
 
@@ -587,7 +590,9 @@
         let missionWins = 0;
         let goldenPlayerBonus = 0;
         let roomUsersData = {};
+        let roomSquadsData = {};
         let competitionData = null;
+        const MAX_SQUAD_SIZE = 11;
 
         function escapeHtml(value) {
             return String(value)
@@ -737,7 +742,7 @@
                 db.ref(`rooms/${currentRoom}/lineups/${currentUser}`).once('value')
             ]).then(([squadSnapshot, lineupSnapshot]) => {
                 const savedSquad = Array.isArray(squadSnapshot.val()) ? squadSnapshot.val() : [];
-                myTeam = deduplicatePlayers(savedSquad);
+                myTeam = deduplicatePlayers(savedSquad).slice(0, MAX_SQUAD_SIZE);
                 if (myTeam.length !== savedSquad.length) {
                     db.ref(`rooms/${currentRoom}/squads/${currentUser}`).set(myTeam);
                 }
@@ -777,16 +782,21 @@
                     container.innerHTML = "لا يوجد لاعبون متصلون";
                 }
                 renderCompetition();
-                if (isAdmin) maybeStartCompetition(roomUsersData);
+                if (isAdmin) maybeStartCompetition();
+            });
+
+            db.ref(`rooms/${currentRoom}/squads`).on('value', snapshot => {
+                roomSquadsData = snapshot.val() || {};
+                renderCompetition();
+                if (isAdmin) maybeStartCompetition();
             });
 
             db.ref(`rooms/${currentRoom}/competition`).on('value', snapshot => {
                 competitionData = snapshot.val();
                 renderCompetition();
-                if (competitionData?.status === "complete") {
-                    if (competitionData.winner === currentUser && competitionData.bonusPlayer) {
-                        addPlayerToTeam(competitionData.bonusPlayer, false);
-                    }
+                if (isAdmin && competitionData?.status === "running" &&
+                    Date.now() - Number(competitionData.startedAt || 0) >= 45000) {
+                    maybeStartCompetition(true);
                 }
             });
 
@@ -846,7 +856,7 @@
                         sealBtn.style.display = 'none';
                     }
 
-                    const disableBids = (data.highestBidder === currentUser);
+                    const disableBids = (data.highestBidder === currentUser || myTeam.length >= MAX_SQUAD_SIZE);
                     toggleBidButtons(disableBids);
 
                     startTimer(data.endTime);
@@ -1061,6 +1071,10 @@
 
         function placeBid(amount) {
             if (!currentAuctionData || !currentAuctionData.active) return;
+            if (myTeam.length >= MAX_SQUAD_SIZE) {
+                showToast("اكتمل فريقك من 11 لاعبًا؛ لا يمكنك المزايدة.");
+                return;
+            }
             if (currentAuctionData.highestBidder === currentUser) return;
 
             const effectiveAmount = currentGameMode === "double" ? amount * 2 : amount;
@@ -1162,16 +1176,16 @@
                 let available = realAndIconPlayers.filter(p => !used.includes(p.id));
                 let loserCompensations = {};
                 let winnerBonusPlayer = null;
+                const savedSquads = roomData.squads || {};
+                const getSquad = userId => deduplicatePlayers(
+                    Array.isArray(savedSquads[userId]) ? savedSquads[userId] : users[userId]?.squad
+                );
 
                 if (winner) {
-                    let bonusPool = available.filter(player => player.id !== mainPlayer.id);
-                    if (bonusPool.length === 0) {
-                        const winningSquad = users[winner]?.squad || [];
-                        const winnerIds = new Set(winningSquad.map(player => player.id));
-                        bonusPool = realAndIconPlayers.filter(player =>
-                            player.id !== mainPlayer.id && !winnerIds.has(player.id)
-                        );
-                    }
+                    const winningSquad = getSquad(winner);
+                    let bonusPool = winningSquad.length < MAX_SQUAD_SIZE - 1
+                        ? available.filter(player => !winningSquad.some(member => String(member.id) === String(player.id)))
+                        : [];
                     if (bonusPool.length > 0) {
                         winnerBonusPlayer = pickRandomPlayer(bonusPool);
                         available = available.filter(player => player.id !== winnerBonusPlayer.id);
@@ -1181,7 +1195,7 @@
 
                 Object.keys(users).forEach(uName => {
                     const uObj = users[uName];
-                    if (uObj.role !== "آدمن" && uName !== winner && available.length > 0) {
+                    if (uObj?.role !== "آدمن" && uName !== winner && getSquad(uName).length < MAX_SQUAD_SIZE && available.length > 0) {
                         const compPlayer = pickRandomPlayer(available);
                         
                         loserCompensations[uName] = compPlayer;
@@ -1494,18 +1508,29 @@
             const results = document.getElementById('competition-results');
             if (!status || !results) return;
 
-            const players = Object.entries(roomUsersData).filter(([, user]) => user && user.role !== "آدمن");
-            const completeTeams = players.filter(([, user]) => Array.isArray(user.squad) && user.squad.length >= 11);
+            const completeTeams = getCompetitionTeams(roomUsersData, roomSquadsData);
+            const startButton = document.getElementById('competition-start');
+            const staleRun = competitionData?.status === "running" &&
+                Date.now() - Number(competitionData.startedAt || 0) >= 45000;
+            const canStart = isAdmin && completeTeams.length >= 2 &&
+                (competitionData?.status !== "complete") &&
+                (competitionData?.status !== "running" || staleRun);
+            if (startButton) {
+                startButton.style.display = canStart ? "block" : "none";
+                startButton.innerText = competitionData?.status === "error" || competitionData?.status === "running"
+                    ? "🔄 أعد تشغيل البطولة"
+                    : "▶️ ابدأ البطولة الآن";
+            }
             if (competitionData?.status === "complete") {
-                status.innerText = "🏆 اكتمل الدوري! إليك نتائج جميع المباريات:";
+                status.innerText = "🏆 انتهت البطولة! هذه نتائج الفرق المكتملة:";
                 renderCompetitionResult(competitionData, results);
             } else if (competitionData?.status === "running") {
-                status.innerText = "⚽ الذكاء الاصطناعي يحاكي مباريات الدوري...";
+                status.innerText = "⚽ تُلعب البطولة الآن...";
             } else if (competitionData?.status === "error") {
-                status.innerText = `تعذر إكمال الدوري: ${competitionData.message || "خطأ غير معروف"}`;
+                status.innerText = `تعذر تشغيل البطولة: ${competitionData.message || "خطأ غير معروف"}`;
                 results.innerHTML = "";
             } else {
-                status.innerText = `الفرق المكتملة: ${completeTeams.length} / ${players.length}. يحتاج كل فريق إلى 11 لاعبًا؛ يبدأ الدوري تلقائيًا عند جاهزية فريقين.`;
+                status.innerText = `${completeTeams.length} فريقًا مكتملًا من 11 لاعبًا. تبدأ البطولة تلقائيًا عند اكتمال فريقين.`;
                 results.innerHTML = "";
             }
         }
@@ -1524,7 +1549,7 @@
                 <div class="competition-status" style="margin-top:8px;"><b>نتائج المباريات:</b> ${matches.map(match =>
                     `${escapeHtml(match.home)} ${match.homeGoals} - ${match.awayGoals} ${escapeHtml(match.away)}`
                 ).join(" | ")}</div>
-                <div class="competition-award">🎁 جائزة البطل: ${escapeHtml(competition.bonusPlayer?.name || "لاعب عشوائي")}</div>`;
+                <div class="competition-award">🏆 البطل: ${escapeHtml(competition.standings?.[0]?.name || "الفريق الفائز")}</div>`;
         }
 
         function getSelectedSquad(squad, lineup) {
@@ -1540,11 +1565,22 @@
             return starters.length === 11 ? starters : squad.slice(0, 11);
         }
 
-        function simulateCompetition(users) {
-            const teams = Object.entries(users)
-                .filter(([, user]) => user && user.role !== "آدمن" && Array.isArray(user.squad) && user.squad.length >= 11)
-                .map(([id, user]) => {
-                    const squad = getSelectedSquad(user.squad, user.lineup);
+        function getCompetitionTeams(users = roomUsersData, squads = roomSquadsData) {
+            const teamIds = new Set([...Object.keys(users || {}), ...Object.keys(squads || {})]);
+            return [...teamIds].map(id => {
+                const user = users?.[id] || {};
+                const savedSquad = Array.isArray(squads?.[id]) ? squads[id] : user.squad;
+                const squad = deduplicatePlayers(savedSquad).slice(0, MAX_SQUAD_SIZE);
+                return { id, user, squad };
+            }).filter(team =>
+                team.user.role !== "آدمن" && team.squad.length === MAX_SQUAD_SIZE
+            );
+        }
+
+        function simulateCompetition(users, squads = {}) {
+            const teams = getCompetitionTeams(users, squads)
+                .map(({ id, user, squad: fullSquad }) => {
+                    const squad = getSelectedSquad(fullSquad, user.lineup);
                     const strength = squad.reduce((sum, player) => sum + (Number(player.rating) || 0), 0) / squad.length;
                     return { id, name: getUserDisplayName(user, id), squad, strength, played: 0, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0, points: 0 };
                 });
@@ -1594,86 +1630,85 @@
             return { teams, matches };
         }
 
-        function maybeStartCompetition(users) {
-            const eligible = Object.values(users).filter(user =>
-                user && user.role !== "آدمن" && Array.isArray(user.squad) && user.squad.length >= 11
-            );
-            if (eligible.length < 2 || !db || !currentRoom) return;
+        function maybeStartCompetition(force = false) {
+            if (!isAdmin || !db || !currentRoom) return;
+            if (getCompetitionTeams().length < 2) {
+                renderCompetition();
+                return;
+            }
 
+            const now = Date.now();
+            const runId = `${now}-${Math.random().toString(36).slice(2, 8)}`;
             db.ref(`rooms/${currentRoom}/competition`).transaction(current => {
-                if (current?.status === "running" || current?.status === "complete") return;
-                return { status: "running", startedAt: Date.now() };
+                if (current?.status === "complete") return;
+                if (current?.status === "running" && now - Number(current.startedAt || 0) < 45000 && !force) return;
+                return { status: "running", startedAt: now, runId };
             }, (error, committed) => {
                 if (error) {
-                    showToast("تعذر بدء دوري الذكاء الاصطناعي.");
+                    showToast("تعذر بدء البطولة.");
                     console.error("Could not start competition:", error);
                     return;
                 }
-                if (committed) finishCompetition();
+                if (committed) {
+                    renderCompetition();
+                    finishCompetition(runId);
+                }
             });
         }
 
-        async function finishCompetition() {
+        function startCompetitionNow() {
+            maybeStartCompetition(true);
+        }
+
+        async function finishCompetition(runId) {
             try {
-                const [usersSnapshot, usedSnapshot] = await Promise.all([
+                const [usersSnapshot, squadsSnapshot] = await Promise.all([
                     db.ref(`rooms/${currentRoom}/users`).once("value"),
-                    db.ref(`rooms/${currentRoom}/usedPlayers`).once("value")
+                    db.ref(`rooms/${currentRoom}/squads`).once("value")
                 ]);
                 const users = usersSnapshot.val() || {};
-                const { teams, matches } = simulateCompetition(users);
+                const squads = squadsSnapshot.val() || {};
+                const { teams, matches } = simulateCompetition(users, squads);
                 if (teams.length < 2) throw new Error("يجب أن يكتمل فريقان على الأقل.");
 
                 const champion = teams[0];
-                const usedPlayers = Array.isArray(usedSnapshot.val()) ? usedSnapshot.val() : [];
-                const championIds = new Set(champion.squad.map(player => player.id));
-                let bonusPool = realAndIconPlayers.filter(player =>
-                    !usedPlayers.includes(player.id) && !championIds.has(player.id)
-                );
-                if (bonusPool.length === 0) {
-                    bonusPool = realAndIconPlayers.filter(player => !championIds.has(player.id));
-                }
-                if (bonusPool.length === 0) throw new Error("لا يوجد لاعب متاح لجائزة البطل.");
-                const bonusPlayer = pickRandomPlayer(bonusPool);
-
-                await new Promise((resolve, reject) => {
-                    db.ref(`rooms/${currentRoom}/usedPlayers`).transaction(current => {
-                        const ids = Array.isArray(current) ? current : [];
-                        return ids.includes(bonusPlayer.id) ? ids : [...ids, bonusPlayer.id];
-                    }, error => error ? reject(error) : resolve());
-                });
-                await new Promise((resolve, reject) => {
-                    db.ref(`rooms/${currentRoom}/users/${champion.id}/squad`).transaction(current => {
-                        const squad = Array.isArray(current) ? current : [];
-                        return squad.some(player => player.id === bonusPlayer.id) ? squad : [...squad, bonusPlayer];
-                    }, error => error ? reject(error) : resolve());
-                });
-                await new Promise((resolve, reject) => {
-                    db.ref(`rooms/${currentRoom}/squads/${champion.id}`).transaction(current => {
-                        const squad = Array.isArray(current) ? current : [];
-                        return squad.some(player => player.id === bonusPlayer.id) ? squad : [...squad, bonusPlayer];
-                    }, error => error ? reject(error) : resolve());
-                });
-
                 const standings = teams.map(team => ({
                     name: team.name,
                     points: team.points,
                     wins: team.wins,
                     goalDifference: team.goalDifference
                 }));
-                await db.ref(`rooms/${currentRoom}/competition`).set({
+                const result = {
                     status: "complete",
                     winner: champion.id,
                     standings,
                     matches,
-                    bonusPlayer,
                     finishedAt: Date.now()
+                };
+                const saved = await new Promise((resolve, reject) => {
+                    db.ref(`rooms/${currentRoom}/competition`).transaction(current =>
+                        current?.status === "running" && current.runId === runId ? result : undefined,
+                    (error, committed, snapshot) => {
+                        if (error) reject(error);
+                        else resolve(committed ? snapshot.val() : null);
+                    });
                 });
+                if (saved) renderCompetition();
             } catch (error) {
                 console.error("Could not finish competition:", error);
-                await db.ref(`rooms/${currentRoom}/competition`).update({
-                    status: "error",
-                    message: error.message || "تعذر محاكاة المباريات"
-                });
+                try {
+                    await new Promise((resolve, reject) => {
+                        db.ref(`rooms/${currentRoom}/competition`).transaction(current =>
+                            current?.status === "running" && current.runId === runId
+                                ? { ...current, status: "error", message: error.message || "تعذر محاكاة المباريات" }
+                                : undefined,
+                        updateError => updateError ? reject(updateError) : resolve());
+                    });
+                } catch (updateError) {
+                    console.error("Could not save the competition error status:", updateError);
+                    showToast("تعذر حفظ حالة البطولة.");
+                }
+                renderCompetition();
             }
         }
 
@@ -1700,10 +1735,12 @@
         }
 
         function renderMyTeam() {
+            myTeam = deduplicatePlayers(myTeam).slice(0, MAX_SQUAD_SIZE);
+            lineupSlots = normalizeLineupSlots(lineupSlots, myTeam);
             const avgRating = myTeam.length
                 ? Math.round(myTeam.reduce((total, player) => total + (Number(player.rating) || 0), 0) / myTeam.length)
                 : 0;
-            document.getElementById('team-count').innerText = myTeam.length;
+            document.getElementById('team-count').innerText = `${myTeam.length}/${MAX_SQUAD_SIZE}`;
             document.getElementById('team-rating').innerText = avgRating;
             document.getElementById('my-team').innerHTML = myTeam.length
                 ? myTeam.map(player => `<span class="player-tag"><b>${escapeHtml(player.pos)}</b>: ${escapeHtml(player.name)} (${escapeHtml(player.rating)})</span>`).join(' ')
@@ -1713,11 +1750,22 @@
         }
 
         function addPlayerToTeam(player, countedWin = true) {
+            const previousLength = myTeam.length;
+            myTeam = deduplicatePlayers(myTeam).slice(0, MAX_SQUAD_SIZE);
+            lineupSlots = normalizeLineupSlots(lineupSlots, myTeam);
+            if (myTeam.length !== previousLength) {
+                const avgRating = renderMyTeam();
+                persistMyTeam(avgRating);
+            }
+            if (myTeam.length >= MAX_SQUAD_SIZE) {
+                showToast("اكتمل فريقك: الحد الأقصى 11 لاعبًا.");
+                return false;
+            }
             const canonicalName = getCanonicalPlayerName(player.name);
             if (myTeam.some(existing =>
                 String(existing.id) === String(player.id) ||
                 (canonicalName && getCanonicalPlayerName(existing.name) === canonicalName)
-            )) return;
+            )) return false;
 
             myTeam.push(player);
             assignPlayerToOpenSlot(player);
@@ -1725,6 +1773,21 @@
 
             document.getElementById('budget').innerText = myBudget;
 
+            persistMyTeam(avgRating);
+            if (countedWin) {
+                missionWins += 1;
+                updateMission();
+                winStreak += 1;
+                document.getElementById('win-streak').innerText = `${winStreak} 🔥`;
+            }
+
+            if (window.confetti) confetti({ particleCount: player.golden ? 160 : 70, spread: player.golden ? 100 : 70, colors: player.golden ? ["#fef08a","#f59e0b","#fff"] : undefined });
+            showToast(player.golden ? `✨ لاعب ذهبي انضم للملعب: ${player.name}` : `⚽ ${player.name} انضم إلى ملعبك!`);
+            return true;
+        }
+
+        function persistMyTeam(avgRating = 0) {
+            if (!db || !currentRoom || !currentUser) return;
             db.ref(`rooms/${currentRoom}/users/${currentUser}`).update({
                 budget: myBudget,
                 rating: avgRating,
@@ -1735,15 +1798,6 @@
             });
             db.ref(`rooms/${currentRoom}/squads/${currentUser}`).set(myTeam);
             persistLineup();
-            if (countedWin) {
-                missionWins += 1;
-                updateMission();
-                winStreak += 1;
-                document.getElementById('win-streak').innerText = `${winStreak} 🔥`;
-            }
-
-            if (window.confetti) confetti({ particleCount: player.golden ? 160 : 70, spread: player.golden ? 100 : 70, colors: player.golden ? ["#fef08a","#f59e0b","#fff"] : undefined });
-            showToast(player.golden ? `✨ لاعب ذهبي انضم للملعب: ${player.name}` : `⚽ ${player.name} انضم إلى ملعبك!`);
         }
 
         function sendChat(text) {
