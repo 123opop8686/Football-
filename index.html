@@ -25,7 +25,7 @@
 
         .fut-card { background: linear-gradient(135deg, #1e1b4b, #4c1d95); border: 2px solid var(--gold); border-radius: 14px; padding: 12px; position: relative; margin: 8px 0; }
         .player-avatar { width: 110px; height: 110px; margin: 10px auto; border-radius: 50%; background: #2e1065; border: 3px solid var(--gold); display: flex; justify-content: center; align-items: center; overflow: hidden; }
-        .player-avatar img { width: 100%; height: 100%; object-fit: cover; }
+        .player-avatar img { width: 100%; height: 100%; object-fit: cover; transition:transform .3s ease,filter .3s ease; }
         .rating { font-size: 32px; font-weight: 900; color: #fef08a; }
         .player-rarity { display:inline-block; margin:4px 0; padding:3px 8px; border:1px solid #f7bf52; border-radius:99px; color:#ffe2a0; background:#f7bf5222; font-size:10px; font-weight:bold; }
         .pos { background: var(--gold); color: #000; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 12px; }
@@ -91,15 +91,17 @@
         .chemistry-bar div { flex:1; height:7px; background:#30363d; border-radius:8px; overflow:hidden; }
         .chemistry-bar i { display:block; height:100%; width:0%; background:linear-gradient(90deg,#10b981,#fde68a); transition:.4s; }
         .bench-list { display:flex; gap:5px; overflow-x:auto; margin-top:7px; padding:5px 2px; background:#0f172a; border:1px solid #334155; border-radius:9px; direction:rtl; }
-        .bench-player { flex:0 0 74px; text-align:center; font-size:9px; color:#cbd5e1; }
-        .bench-player img { width:44px; height:44px; border-radius:50%; object-fit:cover; border:2px solid #64748b; background:#1e293b; }
+        .bench-player { flex:0 0 78px; padding:6px 4px; border:1px solid #26384a; border-radius:12px; background:linear-gradient(155deg,#1b2b3c,#101a27); text-align:center; font-size:9px; color:#cbd5e1; }
+        .bench-player img { width:46px; height:46px; border-radius:50%; object-fit:cover; border:2px solid #64748b; background:#1e293b; box-shadow:0 4px 12px #0005; }
         .bench-player strong { display:block; margin-top:-2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
         .formation-tools { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; text-align:right; }
         .formation-tools label { display:flex; align-items:center; gap:7px; color:#d5e5f4; font-weight:bold; }
         .formation-tools select { width:auto; min-width:105px; min-height:36px; margin:0; padding:5px 8px; }
         .lineup-count { color:var(--muted); font-size:11px; }
         .tactics-hint { color:#b8cadd; font-size:11px; text-align:right; margin:7px 2px 3px; }
-        .stadium-player { cursor:pointer; touch-action:manipulation; }
+        .stadium-player { cursor:pointer; touch-action:manipulation; transition:filter .2s ease; }
+        .stadium-player:hover img { transform:translateY(-2px); }
+        .stadium-player:focus-visible { outline:2px solid #38bdf8; outline-offset:3px; border-radius:10px; }
         .stadium-player.selected img { border-color:#38bdf8; box-shadow:0 0 0 5px #38bdf855,0 8px 18px #0007; }
         .bench-player.selected img { border-color:#38bdf8; box-shadow:0 0 0 3px #38bdf855; }
         .bench-action { width:auto; min-height:29px; margin:2px 0; padding:4px 7px; border-radius:7px; background:#235d83; font-size:9px; box-shadow:none; }
@@ -442,6 +444,34 @@
             { name: "Vinícius Jr.", pos: "LW", rating: 91, photo: "Image/vini.webp" },
             { name: "Zidane", pos: "CAM", rating: 96, photo: "Image/zidane.webp" }
         ].map((player, index) => ({ id: index + 1, ...player, featured: true }));
+        const PLAYER_NAME_ALIASES = new Map(Object.entries({
+            "gianluigi buffon": "buffon",
+            "johan cruyff": "cruyff",
+            "ousmane dembele": "dembele",
+            "desire doue": "doue",
+            "gianluigi donnarumma": "donnarumma",
+            "paulo dybala": "dybala",
+            "erling haaland": "haaland",
+            "thierry henry": "henry",
+            "riyad mahrez": "mahrez",
+            "paolo maldini": "maldini",
+            "kylian mbappe": "mbappe",
+            "omar marmoush": "marmoush",
+            "diego maradona": "maradona",
+            "lionel messi": "messi",
+            "luka modric": "modric",
+            "neymar": "neymarjr",
+            "neymar junior": "neymarjr",
+            "neymar da silva santos junior": "neymarjr",
+            "declan rice": "declanrice",
+            "mohamed salah": "salah",
+            "virgil van dijk": "vandijk",
+            "vinicius junior": "viniciusjr",
+            "vinicius jr": "viniciusjr",
+            "zinedine zidane": "zidane",
+            "cristiano ronaldo dos santos aveiro": "cristianoronaldo"
+        }).map(([alias, canonical]) => [normalizePlayerName(alias), normalizePlayerName(canonical)]));
+        realAndIconPlayers = deduplicatePlayers(realAndIconPlayers);
         let rosterLoading = true;
         let externalPlayerCount = 0;
 
@@ -457,31 +487,8 @@
                     throw new Error("The external player CSV has an unexpected format.");
                 }
 
-                const bundledNames = new Set(realAndIconPlayers.map(player => normalizePlayerName(player.name)));
+                const bundledNames = new Set(realAndIconPlayers.map(player => getCanonicalPlayerName(player.name)));
                 const seenNames = new Set(bundledNames);
-                const photoAliases = new Map(Object.entries({
-                    "gianluigi buffon": "Buffon",
-                    "johan cruyff": "Cruyff",
-                    "ousmane dembele": "Dembélé",
-                    "desire doue": "Doué",
-                    "gianluigi donnarumma": "Donnarumma",
-                    "paulo dybala": "Dybala",
-                    "erling haaland": "Haaland",
-                    "thierry henry": "Henry",
-                    "riyad mahrez": "Mahrez",
-                    "paolo maldini": "Maldini",
-                    "kylian mbappe": "Mbappé",
-                    "omar marmoush": "Marmoush",
-                    "diego maradona": "Maradona",
-                    "lionel messi": "Messi",
-                    "luka modric": "Modrić",
-                    "neymar da silva santos junior": "Neymar Jr.",
-                    "declan rice": "Declan Rice",
-                    "mohamed salah": "Salah",
-                    "virgil van dijk": "Van Dijk",
-                    "vinicius junior": "Vinícius Jr.",
-                    "zinedine zidane": "Zidane"
-                }).map(([alias, bundledName]) => [normalizePlayerName(alias), normalizePlayerName(bundledName)]));
                 const column = Object.fromEntries(headers.map((header, index) => [header, index]));
                 const externalPlayers = rows.map(row => {
                     const value = key => row[column[key]] || "";
@@ -498,11 +505,9 @@
                     return { id: `worldcup-${value("player_id")}`, name, pos: position, rating, photo: "Image/player-placeholder.svg", featured: false };
                 }).filter(player => {
                     if (!player) return false;
-                    const normalizedName = normalizePlayerName(player.name);
-                    const bundledAlias = photoAliases.get(normalizedName);
-                    if (bundledAlias && bundledNames.has(bundledAlias)) return false;
-                    if (seenNames.has(normalizedName)) return false;
-                    seenNames.add(normalizedName);
+                    const canonicalName = getCanonicalPlayerName(player.name);
+                    if (seenNames.has(canonicalName)) return false;
+                    seenNames.add(canonicalName);
                     return true;
                 });
                 externalPlayerCount = externalPlayers.length;
@@ -598,7 +603,38 @@
             return String(name || "لاعب").trim() || "لاعب";
         }
 
+        function getCanonicalPlayerName(name) {
+            const normalized = normalizePlayerName(name);
+            return PLAYER_NAME_ALIASES.get(normalized) || normalized;
+        }
+
+        function createPlayerAvatar(player) {
+            const name = String(player?.name || "Footballer");
+            const initials = name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0] || "").join("").toUpperCase() || "⚽";
+            let hash = 0;
+            for (const character of normalizePlayerName(name)) {
+                hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
+            }
+            const hue = hash % 360;
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="hsl(${hue} 72% 38%)"/><stop offset="1" stop-color="hsl(${(hue + 55) % 360} 70% 18%)"/></linearGradient></defs><rect width="160" height="160" rx="80" fill="url(#g)"/><circle cx="80" cy="58" r="30" fill="#ffffff20"/><path d="M25 150c5-35 24-53 55-53s50 18 55 53" fill="#ffffff20"/><text x="80" y="77" text-anchor="middle" fill="#fff" font-family="system-ui,sans-serif" font-size="31" font-weight="800">${escapeHtml(initials)}</text><text x="80" y="137" text-anchor="middle" fill="#fff" font-family="system-ui,sans-serif" font-size="10" opacity=".8">FOOTBALL</text></svg>`;
+            return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+        }
+
+        function getPlayerPhoto(player) {
+            const photo = String(player?.photo || "");
+            return photo && photo !== "Image/player-placeholder.svg" ? photo : createPlayerAvatar(player);
+        }
+
+        function playerImageMarkup(player) {
+            const fallback = escapeHtml(createPlayerAvatar(player));
+            return `<img src="${escapeHtml(getPlayerPhoto(player))}" alt="${escapeHtml(player.name)}" onerror="this.onerror=null;this.src='${fallback}'">`;
+        }
+
         function pickRandomPlayer(players) {
+            return players[Math.floor(Math.random() * players.length)];
+        }
+
+        function pickAuctionPlayer(players) {
             const featuredPlayers = players.filter(player => player.featured && player.photo);
             const pool = featuredPlayers.length && Math.random() < 0.4 ? featuredPlayers : players;
             return pool[Math.floor(Math.random() * pool.length)];
@@ -700,7 +736,11 @@
                 db.ref(`rooms/${currentRoom}/squads/${currentUser}`).once('value'),
                 db.ref(`rooms/${currentRoom}/lineups/${currentUser}`).once('value')
             ]).then(([squadSnapshot, lineupSnapshot]) => {
-                myTeam = Array.isArray(squadSnapshot.val()) ? squadSnapshot.val() : [];
+                const savedSquad = Array.isArray(squadSnapshot.val()) ? squadSnapshot.val() : [];
+                myTeam = deduplicatePlayers(savedSquad);
+                if (myTeam.length !== savedSquad.length) {
+                    db.ref(`rooms/${currentRoom}/squads/${currentUser}`).set(myTeam);
+                }
                 const savedLineup = lineupSnapshot.val();
                 if (["4-3-3", "4-4-2", "3-5-2"].includes(savedLineup?.formation)) {
                     currentFormation = savedLineup.formation;
@@ -774,7 +814,12 @@
                     }
                     document.getElementById('player-pos').innerText = data.player.pos;
                     document.getElementById('player-rating').innerText = data.player.rating;
-                    document.getElementById('player-img').src = data.player.photo;
+                    const playerImage = document.getElementById('player-img');
+                    playerImage.onerror = () => {
+                        playerImage.onerror = null;
+                        playerImage.src = createPlayerAvatar(data.player);
+                    };
+                    playerImage.src = getPlayerPhoto(data.player);
                     document.getElementById('player-rarity').classList.toggle('hidden', !data.player.featured);
                     if (currentGameMode === "blind") {
                         document.getElementById('highest-bid').innerText = "مخفي";
@@ -963,7 +1008,7 @@
                     return;
                 }
 
-                const randomPlayer = pickRandomPlayer(available);
+                const randomPlayer = pickAuctionPlayer(available);
                 const isGolden = currentGameMode === "golden" && Math.random() < 0.25;
                 const effectiveAuctionTime = currentGameMode === "flash" ? 10 : auctionTime;
                 const endTime = Date.now() + (effectiveAuctionTime * 1000);
@@ -1377,7 +1422,7 @@
                 const selected = selectedFieldPlayerId === String(player.id) ? " selected" : "";
                 return `<div class="stadium-player${selected}" role="button" tabindex="0" data-player-id="${id}" onclick="selectFieldPlayer(this.dataset.playerId)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectFieldPlayer(this.dataset.playerId)}" style="left:${slot.left}%; top:${slot.top}%;" title="${escapeHtml(slot.pos)}">
                     ${player.golden ? '<span class="stadium-pos">GOLD</span>' : `<span class="stadium-pos">${escapeHtml(slot.pos)}</span>`}
-                    <img src="${escapeHtml(player.photo)}" alt="${escapeHtml(player.name)}">
+                    ${playerImageMarkup(player)}
                     <span class="stadium-name">${escapeHtml(player.name)} · ${escapeHtml(player.rating)}</span>
                 </div>`;
             }).join('');
@@ -1387,7 +1432,7 @@
                 bench.classList.remove('hidden');
                 bench.innerHTML = `<div class="bench-player"><strong>دكة البدلاء (${remaining.length})</strong></div>` +
                     remaining.map(player => `<div class="bench-player">
-                        <img src="${escapeHtml(player.photo)}" alt="${escapeHtml(player.name)}">
+                        ${playerImageMarkup(player)}
                         <strong>${escapeHtml(player.name)} · ${escapeHtml(player.rating)}</strong>
                         <button class="bench-action${selectedBenchPlayerId === String(player.id) ? " selected" : ""}" onclick="selectBenchPlayer(this.dataset.playerId)" data-player-id="${escapeHtml(player.id)}">إشراك</button>
                     </div>`).join('');
@@ -1404,7 +1449,24 @@
         }
 
         function normalizePlayerName(name) {
-            return String(name).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+            return String(name).normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .toLowerCase()
+                .replace(/[^\p{L}\p{N}]/gu, "");
+        }
+
+        function deduplicatePlayers(players) {
+            const ids = new Set();
+            const names = new Set();
+            return (Array.isArray(players) ? players : []).filter(player => {
+                if (!player) return false;
+                const id = String(player.id ?? "");
+                const name = getCanonicalPlayerName(player.name || "");
+                if ((id && ids.has(id)) || (name && names.has(name))) return false;
+                if (id) ids.add(id);
+                if (name) names.add(name);
+                return true;
+            });
         }
 
         function refreshPlayersLeft() {
@@ -1651,7 +1713,11 @@
         }
 
         function addPlayerToTeam(player, countedWin = true) {
-            if (myTeam.some(p => p.id === player.id)) return;
+            const canonicalName = getCanonicalPlayerName(player.name);
+            if (myTeam.some(existing =>
+                String(existing.id) === String(player.id) ||
+                (canonicalName && getCanonicalPlayerName(existing.name) === canonicalName)
+            )) return;
 
             myTeam.push(player);
             assignPlayerToOpenSlot(player);
