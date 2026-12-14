@@ -287,7 +287,7 @@
                     </div>
                 </div>
                 <button onclick="saveAdminSettings()" style="background:var(--blue); font-size:12px; padding:6px; margin-bottom:8px;">تطبيق الإعدادات</button>
-                <button onclick="startNextAuction()" style="background:var(--gold); color:#000;">🎯 ابدأ المسابقة / سحب لاعب جديد</button>
+                <small>تبدأ المزادات وتنتهي تلقائيًا؛ لا حاجة لحسم الصفقة يدويًا.</small>
             </div>
 
             <!-- منطقة المزاد -->
@@ -316,8 +316,6 @@
                     <button class="btn-bid" id="btn-20" onclick="placeBid(20)">+20M</button>
                 </div>
 
-                <!-- زر حسم الصفقة -->
-                <button id="btn-seal" onclick="sealDeal()" style="display:none; margin-top:6px; transition:0.3s;"></button>
             </div>
 
             <!-- مركز المباراة -->
@@ -593,6 +591,7 @@
         const STARTING_XI_SIZE = 11;
         const MAX_SQUAD_SIZE = 18;
         let competitionRecoveryInterval = null;
+        let auctionRecoveryInterval = null;
 
         function escapeHtml(value) {
             return String(value)
@@ -611,6 +610,15 @@
         function getCanonicalPlayerName(name) {
             const normalized = normalizePlayerName(name);
             return PLAYER_NAME_ALIASES.get(normalized) || normalized;
+        }
+
+        function auctionPlayerAlreadyOwned(player) {
+            if (!player) return false;
+            const canonicalName = getCanonicalPlayerName(player.name);
+            return myTeam.some(existing =>
+                String(existing.id) === String(player.id) ||
+                (canonicalName && getCanonicalPlayerName(existing.name) === canonicalName)
+            );
         }
 
         function createPlayerAvatar(player) {
@@ -673,9 +681,7 @@
             document.getElementById('game-screen').classList.remove('hidden');
             document.getElementById('room-txt').innerText = "غرفة: " + currentRoom;
 
-            if (isAdmin) {
-                document.getElementById('admin-panel').classList.remove('hidden');
-            }
+            if (isAdmin) document.getElementById('admin-panel').classList.remove('hidden');
 
             db.ref(`rooms/${currentRoom}/settings`).on('value', snapshot => {
                 const settings = snapshot.val();
@@ -703,7 +709,9 @@
 
             db.ref(`rooms/${currentRoom}/usedPlayers`).on('value', snapshot => {
                 const usedPlayers = Array.isArray(snapshot.val()) ? snapshot.val() : [];
-                let available = realAndIconPlayers.filter(player => !usedPlayers.includes(player.id));
+                let available = realAndIconPlayers.filter(player =>
+                    !usedPlayers.some(usedId => String(usedId) === String(player.id))
+                );
                 if (currentGameMode === "challenge") {
                     available = available.filter(p => p.pos === targetPosition);
                 } else if (currentGameMode === "star") {
@@ -717,7 +725,7 @@
                     const missing = neededPositions.find(pos => !myTeam.some(p => p.pos === pos));
                     if (missing) available = available.filter(p => p.pos === missing);
                 }
-                document.getElementById('players-left').innerText = available.length;
+                document.getElementById('players-left').innerText = available.length || realAndIconPlayers.length;
             });
 
             db.ref(`rooms/${currentRoom}/auctionHistory`).limitToLast(8).on('value', snapshot => {
@@ -763,6 +771,7 @@
                     formation: currentFormation,
                     lineup: lineupSlots.filter(playerId => playerId !== null)
                 }).then(() => persistLineup()).then(() => userRef.onDisconnect().remove());
+                startNextAuction();
             }).catch(error => {
                 console.error("Could not restore saved squad:", error);
                 showToast("تعذر استعادة تشكيلتك المحفوظة.");
@@ -808,6 +817,24 @@
                     }
                 }, 15000);
             }
+            if (!auctionRecoveryInterval) {
+                auctionRecoveryInterval = setInterval(async () => {
+                    if (!db || !currentRoom) return;
+                    try {
+                        const [auctionSnapshot, resultSnapshot] = await Promise.all([
+                            db.ref(`rooms/${currentRoom}/auction`).once("value"),
+                            db.ref(`rooms/${currentRoom}/auctionResult`).once("value")
+                        ]);
+                        const auction = auctionSnapshot.val();
+                        if (auction && !auction.active && !auction.cancelled &&
+                            resultSnapshot.val()?.auctionId !== auction.id) {
+                            settleAuction(auction);
+                        }
+                    } catch (error) {
+                        console.error("Could not recover a pending auction:", error);
+                    }
+                }, 10000);
+            }
 
             db.ref(`rooms/${currentRoom}/chat`).limitToLast(5).on('value', snapshot => {
                 const chats = snapshot.val();
@@ -848,30 +875,21 @@
                         document.getElementById('highest-bidder').innerText = data.highestBidder || 'لا أحد';
                     }
 
-                    const sealBtn = document.getElementById('btn-seal');
-                    if (data.highestBid > 0 && isAdmin) {
-                        sealBtn.style.display = 'block';
-                        if (currentGameMode === "blind") {
-                            sealBtn.innerText = "🔒 حسم المزايدة السرية";
-                            sealBtn.style.background = "linear-gradient(135deg, #ef4444, #b91c1c)";
-                        } else if (data.highestBidder === currentUser) {
-                            sealBtn.innerText = "⚡ حسم الصفقة وشراء اللاعب فوراً!";
-                            sealBtn.style.background = "linear-gradient(135deg, #10b981, #059669)";
-                        } else {
-                            sealBtn.innerText = `⚡ حسم الصفقة وتسليم اللاعب لـ (${data.highestBidder})`;
-                            sealBtn.style.background = "linear-gradient(135deg, #f59e0b, #d97706)";
-                        }
-                    } else {
-                        sealBtn.style.display = 'none';
-                    }
-
                     const disableBids = (data.highestBidder === currentUser || myTeam.length >= MAX_SQUAD_SIZE);
-                    toggleBidButtons(disableBids);
+                    const ownsAuctionPlayer = auctionPlayerAlreadyOwned(data.player);
+                    toggleBidButtons(disableBids || ownsAuctionPlayer);
 
                     startTimer(data.endTime);
                 } else {
                     document.getElementById('auction-area').classList.add('hidden');
                     clearInterval(timerInterval);
+                    if (data && !data.cancelled && currentRoom) {
+                        db.ref(`rooms/${currentRoom}/auctionResult`).once('value').then(snapshot => {
+                            if (snapshot.val()?.auctionId !== data.id) settleAuction(data);
+                        }).catch(error => {
+                            console.error("Could not check the auction result:", error);
+                        });
+                    }
                 }
             });
 
@@ -903,6 +921,7 @@
                         document.getElementById('win-streak').innerText = "0 🔥";
                     }
                     updateBudgetStatus();
+                    setTimeout(startNextAuction, 2500);
                 });
             });
         }
@@ -978,8 +997,16 @@
         }
 
         function startNextAuction() {
-            if (!isAdmin || !db || !currentRoom) return;
+            if (!db || !currentRoom) return;
             if (rosterLoading) {
+                if (currentRoom) {
+                    const retry = setInterval(() => {
+                        if (!rosterLoading) {
+                            clearInterval(retry);
+                            startNextAuction();
+                        }
+                    }, 500);
+                }
                 showToast("جاري تحميل قاعدة اللاعبين، حاول بعد لحظة.");
                 return;
             }
@@ -995,7 +1022,8 @@
 
             Promise.all([usedPlayersRequest, usersRequest]).then(([usedSnapshot, usersSnapshot]) => {
                 const used = Array.isArray(usedSnapshot.val()) ? usedSnapshot.val() : [];
-                let available = realAndIconPlayers.filter(p => !used.includes(p.id));
+                const hasBeenUsed = playerId => used.some(usedId => String(usedId) === String(playerId));
+                let available = realAndIconPlayers.filter(player => !hasBeenUsed(player.id));
                 if (currentGameMode === "challenge") {
                     available = available.filter(p => p.pos === targetPosition);
                 } else if (currentGameMode === "star") {
@@ -1022,8 +1050,17 @@
                     }
                 }
 
+                let recycledPool = false;
                 if (available.length === 0) {
-                    alert("انتهى المزاد! تم سحب جميع اللاعبين.");
+                    available = realAndIconPlayers.filter(player => !used.some(usedId => String(usedId) === String(player.id)));
+                }
+                if (available.length === 0) {
+                    recycledPool = true;
+                    available = realAndIconPlayers;
+                    showToast("تم تدوير قائمة اللاعبين لبدء جولة جديدة.");
+                }
+                if (available.length === 0) {
+                    showToast("لا يوجد لاعبون في القائمة حاليًا.");
                     return;
                 }
 
@@ -1038,6 +1075,7 @@
                     highestBid: 0,
                     highestBidder: "",
                     endTime,
+                    recycled: recycledPool || used.some(usedId => String(usedId) === String(randomPlayer.id)),
                     active: true
                 };
 
@@ -1057,13 +1095,15 @@
 
                     db.ref(`rooms/${currentRoom}/usedPlayers`).transaction(currentUsed => {
                         const usedPlayers = Array.isArray(currentUsed) ? currentUsed : [];
-                        if (usedPlayers.includes(randomPlayer.id)) return;
-                        return [...usedPlayers, randomPlayer.id];
+                        if (usedPlayers.some(usedId => String(usedId) === String(randomPlayer.id)) && !auction.recycled) return;
+                        return usedPlayers.some(usedId => String(usedId) === String(randomPlayer.id))
+                            ? usedPlayers
+                            : [...usedPlayers, randomPlayer.id];
                     }, (usedError, usedCommitted) => {
                         if (usedError || !usedCommitted) {
                             if (usedError) console.error("Could not reserve auction player:", usedError);
                             db.ref(`rooms/${currentRoom}/auction`).transaction(currentAuction =>
-                                currentAuction?.id === auctionId ? { ...currentAuction, active: false } : currentAuction
+                                currentAuction?.id === auctionId ? { ...currentAuction, active: false, cancelled: true } : currentAuction
                             );
                             showToast("تعذر حجز اللاعب للمزاد.");
                             return;
@@ -1080,6 +1120,10 @@
 
         function placeBid(amount) {
             if (!currentAuctionData || !currentAuctionData.active) return;
+            if (auctionPlayerAlreadyOwned(currentAuctionData.player)) {
+                showToast("هذا اللاعب موجود بالفعل في فريقك.");
+                return;
+            }
             if (myTeam.length >= MAX_SQUAD_SIZE) {
                 showToast(`اكتمل فريقك من ${MAX_SQUAD_SIZE} لاعبًا؛ لا يمكنك المزايدة.`);
                 return;
@@ -1097,34 +1141,12 @@
                 if (!auction || !auction.active || auction.highestBidder === currentUser) return auction;
                 const increment = currentGameMode === "double" ? effectiveAmount : amount;
                 const bid = auction.highestBid + increment;
-                if (bid > myBudget) return auction;
+                if (bid > myBudget || auctionPlayerAlreadyOwned(auction.player)) return auction;
                 auction.highestBid = bid;
                 auction.highestBidder = currentUser;
                 return auction;
             });
             updateBudgetStatus();
-        }
-
-        function sealDeal() {
-            if (!isAdmin) {
-                showToast("حسم الصفقة متاح للآدمن فقط.");
-                return;
-            }
-            if (!currentAuctionData || !currentAuctionData.active || currentAuctionData.highestBid === 0) {
-                alert("لا يوجد مزايدة قائمة لحسمها!");
-                return;
-            }
-
-            const winnerName = currentAuctionData.highestBidder;
-            const price = currentAuctionData.highestBid;
-
-            const confirmation = currentGameMode === "blind"
-                ? `هل تريد حسم المزايدة السرية مقابل ${price}M$؟`
-                : `هل تريد حسم الصفقة فوراً وبيع اللاعب لـ (${winnerName}) مقابل ${price}M$؟`;
-
-            if (confirm(confirmation)) {
-                endAuction();
-            }
         }
 
         function toggleBidButtons(disable) {
@@ -1142,7 +1164,7 @@
 
                 if (left <= 0) {
                     clearInterval(timerInterval);
-                    if (isAdmin && currentAuctionData && currentAuctionData.active) {
+                    if (currentAuctionData && currentAuctionData.active) {
                         endAuction();
                     }
                 }
@@ -1150,29 +1172,41 @@
         }
 
         function endAuction() {
-            if (!isAdmin || auctionEnding || !currentAuctionData || !currentAuctionData.active) return;
+            if (auctionEnding || !currentAuctionData || !currentAuctionData.active) return;
             auctionEnding = true;
 
             db.ref(`rooms/${currentRoom}/auction`).transaction(auction => {
                 if (!auction || !auction.active) return;
                 return { ...auction, active: false };
-            }, (error, committed, snapshotAuction) => {
+            }, (error, committed) => {
                 if (error) {
                     auctionEnding = false;
                     console.error("Could not close the auction:", error);
                     showToast("تعذر حسم المزاد. حاول مرة أخرى.");
-                    return;
-                }
-                if (!committed) {
+                } else if (!committed) {
                     auctionEnding = false;
-                    return;
                 }
-
-                settleAuction(snapshotAuction.val());
             });
         }
 
         function settleAuction(auction) {
+            if (!auction || auction.cancelled || !db || !currentRoom) return;
+            const settlementRef = db.ref(`rooms/${currentRoom}/settledAuctions/${auction.id}`);
+            settlementRef.transaction(current => {
+                if (current?.status === "complete") return;
+                if (current?.status === "processing" && Date.now() - Number(current.startedAt || 0) < 30000) return;
+                return { status: "processing", startedAt: Date.now() };
+            }, (claimError, claimed) => {
+                if (claimError) {
+                    console.error("Could not claim auction settlement:", claimError);
+                    return;
+                }
+                if (!claimed) return;
+                completeAuctionSettlement(auction, settlementRef);
+            });
+        }
+
+        function completeAuctionSettlement(auction, settlementRef) {
             const winner = auction.highestBidder;
             const mainPlayer = auction.player;
             const price = auction.highestBid;
@@ -1182,40 +1216,54 @@
                 const users = roomData.users || {};
                 const used = Array.isArray(roomData.usedPlayers) ? roomData.usedPlayers : [];
                 
-                let available = realAndIconPlayers.filter(p => !used.includes(p.id));
                 let loserCompensations = {};
                 let winnerBonusPlayer = null;
                 const savedSquads = roomData.squads || {};
                 const getSquad = userId => deduplicatePlayers(
                     Array.isArray(savedSquads[userId]) ? savedSquads[userId] : users[userId]?.squad
                 );
+                const playerKey = player => `${String(player.id)}:${getCanonicalPlayerName(player.name)}`;
+                const pickedThisRound = new Set([playerKey(mainPlayer)]);
+                const pickForSquad = squad => {
+                    const squadKeys = new Set(squad.flatMap(player => [
+                        String(player.id),
+                        getCanonicalPlayerName(player.name)
+                    ]));
+                    const candidates = realAndIconPlayers.filter(player =>
+                        !squadKeys.has(String(player.id)) &&
+                        !squadKeys.has(getCanonicalPlayerName(player.name)) &&
+                        !pickedThisRound.has(playerKey(player))
+                    );
+                    const unused = candidates.filter(player => !used.some(usedId => String(usedId) === String(player.id)));
+                    return pickRandomPlayer(unused.length ? unused : candidates);
+                };
 
                 if (winner) {
                     const winningSquad = getSquad(winner);
-                    let bonusPool = winningSquad.length < MAX_SQUAD_SIZE - 1
-                        ? available.filter(player => !winningSquad.some(member => String(member.id) === String(player.id)))
-                        : [];
-                    if (bonusPool.length > 0) {
-                        winnerBonusPlayer = pickRandomPlayer(bonusPool);
-                        available = available.filter(player => player.id !== winnerBonusPlayer.id);
-                        if (!used.includes(winnerBonusPlayer.id)) used.push(winnerBonusPlayer.id);
+                    if (winningSquad.length < MAX_SQUAD_SIZE - 1) {
+                        winnerBonusPlayer = pickForSquad(winningSquad);
+                    }
+                    if (winnerBonusPlayer) {
+                        pickedThisRound.add(playerKey(winnerBonusPlayer));
+                        if (!used.some(usedId => String(usedId) === String(winnerBonusPlayer.id))) used.push(winnerBonusPlayer.id);
                     }
                 }
 
                 Object.keys(users).forEach(uName => {
                     const uObj = users[uName];
-                    if (uObj?.role !== "آدمن" && uName !== winner && getSquad(uName).length < MAX_SQUAD_SIZE && available.length > 0) {
-                        const compPlayer = pickRandomPlayer(available);
-                        
+                    const squad = getSquad(uName);
+                    if (uObj?.role !== "آدمن" && uName !== winner && squad.length < MAX_SQUAD_SIZE) {
+                        const compPlayer = pickForSquad(squad);
+                        if (!compPlayer) return;
+                        pickedThisRound.add(playerKey(compPlayer));
                         loserCompensations[uName] = compPlayer;
-                        used.push(compPlayer.id);
-                        available = available.filter(player => player.id !== compPlayer.id);
+                        if (!used.some(usedId => String(usedId) === String(compPlayer.id))) used.push(compPlayer.id);
                     }
                 });
 
-                db.ref(`rooms/${currentRoom}/usedPlayers`).set(used);
-
-                db.ref(`rooms/${currentRoom}/auctionResult`).set({
+                const writes = [
+                    db.ref(`rooms/${currentRoom}/usedPlayers`).set(used),
+                    db.ref(`rooms/${currentRoom}/auctionResult`).set({
                     auctionId: auction.id || Date.now(),
                     winner: winner || null,
                     mainPlayer: mainPlayer,
@@ -1223,9 +1271,8 @@
                     price: price || 0,
                     loserCompensations: loserCompensations,
                     timestamp: Date.now()
-                });
-
-                db.ref(`rooms/${currentRoom}/auctionHistory`).push({
+                    }),
+                    db.ref(`rooms/${currentRoom}/auctionHistory`).push({
                     auctionId: auction.id || Date.now(),
                     player: mainPlayer.name,
                     position: mainPlayer.pos,
@@ -1234,11 +1281,13 @@
                     price: price || 0,
                     bonusPlayer: winnerBonusPlayer?.name || "",
                     timestamp: Date.now()
-                });
-
-                setTimeout(() => {
-                    startNextAuction();
-                }, 3000);
+                    })
+                ];
+                Promise.all(writes).then(() => settlementRef.set({ status: "complete", finishedAt: Date.now() }))
+                    .catch(error => {
+                        console.error("Could not save auction settlement:", error);
+                        showToast("تعذر حفظ نتيجة الصفقة.");
+                    });
             }, error => {
                 auctionEnding = false;
                 console.error("Could not load auction settlement data:", error);
@@ -1496,7 +1545,9 @@
             if (!db || !currentRoom) return;
             db.ref(`rooms/${currentRoom}/usedPlayers`).once("value").then(snapshot => {
                 const usedPlayers = Array.isArray(snapshot.val()) ? snapshot.val() : [];
-                let available = realAndIconPlayers.filter(player => !usedPlayers.includes(player.id));
+                let available = realAndIconPlayers.filter(player =>
+                    !usedPlayers.some(usedId => String(usedId) === String(player.id))
+                );
                 if (currentGameMode === "challenge") {
                     available = available.filter(player => player.pos === targetPosition);
                 } else if (currentGameMode === "star") {
@@ -1506,7 +1557,7 @@
                 } else if (currentGameMode === "legend") {
                     available = available.filter(player => player.rating >= 93);
                 }
-                document.getElementById('players-left').innerText = available.length;
+                document.getElementById('players-left').innerText = available.length || realAndIconPlayers.length;
             }).catch(error => {
                 console.error("Could not refresh available players:", error);
             });
