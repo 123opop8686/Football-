@@ -551,6 +551,8 @@
         let myTeam = [];
         let currentFormation = "4-3-3";
         let lineupSlots = Array(11).fill(null);
+        let lineupAutoMode = true;
+        let budgetRestored = false;
         let selectedFieldPlayerId = null;
         let selectedBenchPlayerId = null;
         let timerInterval = null;
@@ -669,7 +671,7 @@
                     auctionTime = settings.timer || 20;
                     currentGameMode = settings.gameMode || "classic";
                     targetPosition = settings.targetPosition || "ST";
-                    if (!myTeam.length && settings.initialBudget) {
+                    if (!budgetRestored && !myTeam.length && settings.initialBudget) {
                         myBudget = settings.initialBudget;
                         document.getElementById('budget').innerText = myBudget;
                     }
@@ -727,18 +729,29 @@
             const userRef = db.ref(`rooms/${currentRoom}/users/${currentUser}`);
             Promise.all([
                 db.ref(`rooms/${currentRoom}/squads/${currentUser}`).once('value'),
-                db.ref(`rooms/${currentRoom}/lineups/${currentUser}`).once('value')
-            ]).then(([squadSnapshot, lineupSnapshot]) => {
+                db.ref(`rooms/${currentRoom}/lineups/${currentUser}`).once('value'),
+                userRef.once('value')
+            ]).then(([squadSnapshot, lineupSnapshot, userSnapshot]) => {
                 const savedSquad = Array.isArray(squadSnapshot.val()) ? squadSnapshot.val() : [];
                 myTeam = deduplicatePlayers(savedSquad).slice(0, MAX_SQUAD_SIZE);
                 if (myTeam.length !== savedSquad.length) {
                     db.ref(`rooms/${currentRoom}/squads/${currentUser}`).set(myTeam);
                 }
+                const savedUser = userSnapshot.val();
+                if (Number.isFinite(Number(savedUser?.budget))) {
+                    myBudget = Number(savedUser.budget);
+                } else if (Number.isFinite(Number(savedUser?.initialBudget))) {
+                    myBudget = Number(savedUser.initialBudget);
+                }
+                budgetRestored = true;
+                document.getElementById('budget').innerText = myBudget;
+                updateBudgetStatus();
                 const savedLineup = lineupSnapshot.val();
                 if (["4-3-3", "4-4-2", "3-5-2"].includes(savedLineup?.formation)) {
                     currentFormation = savedLineup.formation;
                 }
                 document.getElementById('formation-select').value = currentFormation;
+                lineupAutoMode = !savedLineup?.slots?.some(Boolean);
                 lineupSlots = normalizeLineupSlots(savedLineup?.slots, myTeam);
                 renderMyTeam();
                 userRef.set({
@@ -1028,6 +1041,16 @@
             }).then(() => {
                 myTeam = [];
                 lineupSlots = Array(11).fill(null);
+                lineupAutoMode = true;
+                budgetRestored = true;
+                selectedFieldPlayerId = null;
+                selectedBenchPlayerId = null;
+                currentFormation = "4-3-3";
+                document.getElementById('formation-select').value = currentFormation;
+                document.getElementById('lineup-count').innerText = "التشكيلة الأساسية: 0/11";
+                document.getElementById('stadium-players').innerHTML = "";
+                document.getElementById('bench-list').classList.add('hidden');
+                document.getElementById('bench-list').innerHTML = "";
                 auctionHistory = [];
                 competitionData = null;
                 winStreak = 0;
@@ -1375,6 +1398,48 @@
                     timestamp: Date.now()
                     })
                 ];
+                if (winner && users[winner] && users[winner].role !== "آدمن") {
+                    const winnerSquad = getSquad(winner);
+                    if (!winnerSquad.some(player =>
+                        String(player.id) === String(mainPlayer.id) ||
+                        getCanonicalPlayerName(player.name) === getCanonicalPlayerName(mainPlayer.name)
+                    ) && winnerSquad.length < MAX_SQUAD_SIZE) {
+                        winnerSquad.push(mainPlayer);
+                    }
+                    const winnerBudget = Math.max(0, (Number(users[winner].budget) || 0) - price);
+                    const winnerRating = winnerSquad.length
+                        ? Math.round(winnerSquad.reduce((sum, player) => sum + (Number(player.rating) || 0), 0) / winnerSquad.length)
+                        : 0;
+                    writes.push(
+                        db.ref(`rooms/${currentRoom}/users/${winner}`).update({
+                            budget: winnerBudget,
+                            squad: winnerSquad,
+                            teamCount: winnerSquad.length,
+                            rating: winnerRating
+                        }),
+                        db.ref(`rooms/${currentRoom}/squads/${winner}`).set(winnerSquad)
+                    );
+                }
+                Object.entries(loserCompensations).forEach(([userId, compPlayer]) => {
+                    const loserSquad = getSquad(userId);
+                    if (!loserSquad.some(player =>
+                        String(player.id) === String(compPlayer.id) ||
+                        getCanonicalPlayerName(player.name) === getCanonicalPlayerName(compPlayer.name)
+                    ) && loserSquad.length < MAX_SQUAD_SIZE) {
+                        loserSquad.push(compPlayer);
+                    }
+                    const loserRating = loserSquad.length
+                        ? Math.round(loserSquad.reduce((sum, player) => sum + (Number(player.rating) || 0), 0) / loserSquad.length)
+                        : 0;
+                    writes.push(
+                        db.ref(`rooms/${currentRoom}/users/${userId}`).update({
+                            squad: loserSquad,
+                            teamCount: loserSquad.length,
+                            rating: loserRating
+                        }),
+                        db.ref(`rooms/${currentRoom}/squads/${userId}`).set(loserSquad)
+                    );
+                });
                 Promise.all(writes).then(() => settlementRef.set({ status: "complete", finishedAt: Date.now() }))
                     .catch(error => {
                         console.error("Could not save auction settlement:", error);
@@ -1462,6 +1527,13 @@
         function normalizeLineupSlots(savedSlots, team) {
             const slots = Array(11).fill(null);
             const usedIds = new Set();
+            if (lineupAutoMode && team.length >= STARTING_XI_SIZE) {
+                const optimized = buildOptimalStartingXI(team);
+                optimized.forEach((player, index) => {
+                    if (player) slots[index] = player.id;
+                });
+                return slots;
+            }
             if (Array.isArray(savedSlots)) {
                 savedSlots.slice(0, 11).forEach((playerId, index) => {
                     const player = team.find(candidate => String(candidate.id) === String(playerId));
@@ -1475,6 +1547,62 @@
             const remaining = team.filter(player => !usedIds.has(String(player.id)));
             remaining.forEach(player => assignPlayerToOpenSlot(player, slots));
             return slots;
+        }
+
+        function buildOptimalStartingXI(team) {
+            const squad = deduplicatePlayers(team).slice(0, MAX_SQUAD_SIZE);
+            if (squad.length < STARTING_XI_SIZE) return [];
+
+            const slots = getFormationSlots();
+            const unused = new Set(squad.map(player => String(player.id)));
+            const selected = Array(STARTING_XI_SIZE).fill(null);
+
+            const slotWeight = (slot, player) => {
+                const rating = Number(player.rating) || 0;
+                if (player.pos === slot.pos) return rating * 2 + 40;
+                if (positionCategory(slot.pos) === positionCategory(player.pos)) return rating * 2 + 18;
+                return rating * 2;
+            };
+
+            slots.forEach((slot, slotIndex) => {
+                let bestPlayer = null;
+                let bestWeight = -Infinity;
+                squad.forEach(player => {
+                    if (!unused.has(String(player.id))) return;
+                    const weight = slotWeight(slot, player);
+                    if (weight > bestWeight) {
+                        bestPlayer = player;
+                        bestWeight = weight;
+                    }
+                });
+                if (bestPlayer) {
+                    selected[slotIndex] = bestPlayer;
+                    unused.delete(String(bestPlayer.id));
+                }
+            });
+
+            for (let slotIndex = 0; slotIndex < selected.length; slotIndex += 1) {
+                if (!selected[slotIndex]) continue;
+                const selectedPlayer = selected[slotIndex];
+                let improvementIndex = -1;
+                let improvementWeight = 0;
+                squad.forEach(player => {
+                    if (!unused.has(String(player.id))) return;
+                    const gain = slotWeight(slots[slotIndex], player) -
+                        slotWeight(slots[slotIndex], selectedPlayer);
+                    if (gain > improvementWeight) {
+                        improvementWeight = gain;
+                        improvementIndex = squad.indexOf(player);
+                    }
+                });
+                if (improvementIndex >= 0) {
+                    const replacement = squad[improvementIndex];
+                    unused.delete(String(replacement.id));
+                    unused.add(String(selectedPlayer.id));
+                    selected[slotIndex] = replacement;
+                }
+            }
+            return selected;
         }
 
         function positionCategory(position) {
@@ -1515,12 +1643,15 @@
         function changeFormation(formation) {
             if (!["4-3-3", "4-4-2", "3-5-2"].includes(formation)) return;
             currentFormation = formation;
+            lineupAutoMode = true;
+            lineupSlots = normalizeLineupSlots([], myTeam);
             document.getElementById('formation-select').value = formation;
             renderStadium();
             persistLineup();
         }
 
         function selectBenchPlayer(playerId) {
+            lineupAutoMode = false;
             selectedBenchPlayerId = String(playerId);
             selectedFieldPlayerId = null;
             renderStadium();
@@ -1528,6 +1659,9 @@
         }
 
         function selectFieldPlayer(playerId) {
+            if (selectedBenchPlayerId !== null || selectedFieldPlayerId !== null) {
+                lineupAutoMode = false;
+            }
             const playerIndex = lineupSlots.findIndex(id => String(id) === String(playerId));
             if (playerIndex < 0) return;
 
@@ -1673,6 +1807,10 @@
                         .map(team => escapeHtml(getUserDisplayName(team.user, team.id)))
                         .join(" · ");
                     status.innerHTML = `${completeTeams.length} فريقًا مكتملًا من ${MAX_SQUAD_SIZE} لاعبًا.<br>${names ? `الفرق المكتملة: ${names}<br>` : ""}تبدأ البطولة تلقائيًا عند اكتمال فريقين.`;
+                    const elevenRanking = getAIRankingAtEleven(roomUsersData, roomSquadsData);
+                    if (elevenRanking.length >= 2) {
+                        status.innerHTML += `<br>🤖 المدرب الذكي: أقوى تشكيلتان حاليًا هما ${escapeHtml(elevenRanking[0].name)} و${escapeHtml(elevenRanking[1].name)} بعد اختيار أفضل 11.`;
+                    }
                 results.innerHTML = "";
             }
         }
@@ -1695,7 +1833,10 @@
         }
 
         function getSelectedSquad(squad, lineup) {
-            if (!Array.isArray(lineup)) return squad.slice(0, STARTING_XI_SIZE);
+            if (!Array.isArray(lineup) || lineup.length < STARTING_XI_SIZE) {
+                const optimized = buildOptimalStartingXI(squad);
+                return optimized.map(player => player).filter(Boolean).slice(0, STARTING_XI_SIZE);
+            }
             const playersById = new Map(squad.map(player => [String(player.id), player]));
             const usedPlayers = new Set();
             const starters = lineup.map(playerId => {
@@ -1704,7 +1845,30 @@
                 usedPlayers.add(String(player.id));
                 return player;
             }).filter(Boolean);
-            return starters.length === STARTING_XI_SIZE ? starters : squad.slice(0, STARTING_XI_SIZE);
+            if (starters.length === STARTING_XI_SIZE) return starters;
+            return buildOptimalStartingXI(squad).filter(Boolean).slice(0, STARTING_XI_SIZE);
+        }
+
+        function getAIRankingAtEleven(users = {}, squads = {}) {
+            const teamIds = new Set([...Object.keys(users || {}), ...Object.keys(squads || {})]);
+            return [...teamIds].map(id => {
+                const user = users?.[id] || {};
+                if (user.role === "آدمن") return null;
+                const savedSquad = Array.isArray(squads?.[id]) ? squads[id] : user.squad;
+                const squad = deduplicatePlayers(savedSquad).slice(0, MAX_SQUAD_SIZE);
+                if (squad.length < STARTING_XI_SIZE) return null;
+                const optimized = buildOptimalStartingXI(squad);
+                const lineup = optimized.filter(Boolean).map(player => player.id);
+                const ai = calculateAIFormationAnalysis(squad, lineup);
+                const average = optimized.filter(Boolean).reduce((sum, player) =>
+                    sum + (Number(player.rating) || 0), 0) / STARTING_XI_SIZE;
+                return {
+                    id,
+                    name: getUserDisplayName(user, id),
+                    score: ai.score,
+                    average: Math.round(average)
+                };
+            }).filter(Boolean).sort((a, b) => b.score - a.score || b.average - a.average);
         }
 
         function getCompetitionTeams(users = roomUsersData, squads = roomSquadsData) {
