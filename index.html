@@ -56,6 +56,39 @@
         .history-list { max-height:116px; overflow-y:auto; text-align:right; }
         .history-item { display:flex; justify-content:space-between; align-items:center; gap:6px; background:#1e293b; border-right:3px solid var(--green); border-radius:7px; padding:6px 8px; margin-top:4px; font-size:11px; }
         .history-item.lost { border-right-color:#64748b; }
+        .feature-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px; }
+        .feature-box { background:#111827; border:1px solid #30363d; border-radius:10px; padding:8px; }
+        .feature-box strong { display:block; color:#fde68a; font-size:16px; }
+        .feature-box span { color:#94a3b8; font-size:10px; }
+        .mission-progress { height:7px; background:#30363d; border-radius:8px; overflow:hidden; margin-top:6px; }
+        .mission-progress div { height:100%; width:0%; background:linear-gradient(90deg, #10b981, #f59e0b); transition:width .3s; }
+        .mode-badge.flash { background:rgba(59,130,246,.25); color:#bfdbfe; }
+        .mode-badge.golden { background:rgba(250,204,21,.25); color:#fef08a; }
+        .mode-badge.balanced { background:rgba(16,185,129,.25); color:#a7f3d0; }
+        .mode-badge.survival { background:rgba(244,63,94,.25); color:#fecdd3; }
+        .game-toast { position:fixed; right:50%; bottom:18px; transform:translateX(50%) translateY(20px); background:#111827; border:1px solid var(--gold); color:#fff; border-radius:12px; padding:10px 14px; opacity:0; pointer-events:none; transition:.25s; z-index:20; max-width:360px; box-shadow:0 10px 30px rgba(0,0,0,.35); }
+        .game-toast.show { opacity:1; transform:translateX(50%) translateY(0); }
+        .stadium { position:relative; min-height:430px; margin:8px auto 0; overflow:hidden; border-radius:12px; border:2px solid #86efac; background:
+            repeating-linear-gradient(90deg, rgba(255,255,255,.025) 0, rgba(255,255,255,.025) 9%, transparent 9%, transparent 18%),
+            linear-gradient(180deg, #166534 0%, #15803d 48%, #166534 100%);
+            box-shadow:inset 0 0 30px rgba(0,0,0,.35); }
+        .stadium::before { content:""; position:absolute; inset:16px; border:2px solid rgba(255,255,255,.75); border-radius:4px; }
+        .stadium::after { content:""; position:absolute; left:50%; top:50%; width:74px; height:74px; transform:translate(-50%,-50%); border:2px solid rgba(255,255,255,.75); border-radius:50%; }
+        .half-line { position:absolute; left:16px; right:16px; top:50%; height:2px; background:rgba(255,255,255,.75); }
+        .stadium-player { position:absolute; width:82px; min-height:92px; transform:translate(-50%, -50%); z-index:3; text-align:center; animation:playerEnter .55s cubic-bezier(.2,.9,.3,1.35); }
+        .stadium-player img { width:66px; height:66px; border-radius:50%; object-fit:cover; border:3px solid #fde68a; background:#1e293b; box-shadow:0 7px 16px rgba(0,0,0,.48); }
+        .stadium-player .stadium-name { display:block; margin-top:-5px; background:#111827e8; border:1px solid #475569; border-radius:7px; padding:3px 2px; font-size:9px; line-height:1.15; }
+        .stadium-player .stadium-pos { position:absolute; top:-8px; right:3px; background:#f59e0b; color:#111827; border-radius:9px; padding:2px 5px; font-size:9px; font-weight:bold; }
+        .stadium-empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#bbf7d0; z-index:4; font-weight:bold; text-shadow:0 2px 8px #14532d; }
+        .stadium-empty.hidden { display:none; }
+        .chemistry-bar { display:flex; align-items:center; gap:6px; background:#111827; border-radius:8px; padding:6px 8px; margin-top:6px; font-size:11px; }
+        .chemistry-bar div { flex:1; height:7px; background:#30363d; border-radius:8px; overflow:hidden; }
+        .chemistry-bar i { display:block; height:100%; width:0%; background:linear-gradient(90deg,#10b981,#fde68a); transition:.4s; }
+        .bench-list { display:flex; gap:5px; overflow-x:auto; margin-top:7px; padding:5px 2px; background:#0f172a; border:1px solid #334155; border-radius:9px; direction:rtl; }
+        .bench-player { flex:0 0 74px; text-align:center; font-size:9px; color:#cbd5e1; }
+        .bench-player img { width:44px; height:44px; border-radius:50%; object-fit:cover; border:2px solid #64748b; background:#1e293b; }
+        .bench-player strong { display:block; margin-top:-2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        @keyframes playerEnter { from { opacity:0; transform:translate(-50%, -35%) scale(.25) rotate(-8deg); } to { opacity:1; transform:translate(-50%, -50%) scale(1) rotate(0); } }
         .history-item b { color:#fde68a; }
     </style>
     <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
@@ -99,6 +132,22 @@
                     <strong>💥 المزايدة المضاعفة</strong>
                     <small>كل مزايدة تضاعف الزيادة المختارة</small>
                 </div>
+                <div class="mode-card" data-mode="flash" onclick="selectSetupMode(this)">
+                    <strong>⚡ مزاد البرق</strong>
+                    <small>صفقات سريعة بوقت 10 ثوانٍ</small>
+                </div>
+                <div class="mode-card" data-mode="golden" onclick="selectSetupMode(this)">
+                    <strong>✨ القرعة الذهبية</strong>
+                    <small>لاعب عشوائي يضاعف نقاطه</small>
+                </div>
+                <div class="mode-card" data-mode="balanced" onclick="selectSetupMode(this)">
+                    <strong>🧩 التشكيلة المتوازنة</strong>
+                    <small>اكمل مركزًا ناقصًا في فريقك</small>
+                </div>
+                <div class="mode-card" data-mode="survival" onclick="selectSetupMode(this)">
+                    <strong>🏁 وضع البقاء</strong>
+                    <small>اللاعب صاحب الفريق الأقوى يفوز</small>
+                </div>
             </div>
             <button onclick="joinGame(false)">دخول كـ لاعب</button>
             <button onclick="joinGame(true)" style="background: var(--purple);">دخول كـ آدمن (متحكم)</button>
@@ -141,6 +190,10 @@
                             <option value="rookie">مواهب صاعدة</option>
                             <option value="legend">أساطير</option>
                             <option value="double">المزايدة المضاعفة</option>
+                            <option value="flash">مزاد البرق</option>
+                            <option value="golden">القرعة الذهبية</option>
+                            <option value="balanced">التشكيلة المتوازنة</option>
+                            <option value="survival">وضع البقاء</option>
                         </select>
                     </div>
                     <div>
@@ -223,9 +276,27 @@
                     <b>تشكيلة اللاعب (<span id="team-count">0</span>):</b>
                     <span style="color:var(--gold);">⭐ التقييم: <span id="team-rating">0</span></span>
                 </div>
+                <div class="chemistry-bar">
+                    <span>الانسجام</span><div><i id="chemistry-fill"></i></div><strong id="chemistry-score">0%</strong>
+                </div>
+                <div id="stadium" class="stadium">
+                    <div class="half-line"></div>
+                    <div id="stadium-empty" class="stadium-empty">🏟️ استلم لاعبين لتعبئة الملعب</div>
+                    <div id="stadium-players"></div>
+                </div>
+                <div id="bench-list" class="bench-list hidden"></div>
                 <div id="my-team" style="margin-top:6px; text-align:right;">لا يوجد لاعبين بعد</div>
             </div>
 
+            <div class="feature-grid">
+                <div class="feature-box">
+                    <strong id="win-streak">0 🔥</strong><span>سلسلة الفوز</span>
+                </div>
+                <div class="feature-box">
+                    <strong id="mission-title">هداف جديد</strong><span id="mission-progress-text">0 / 2</span>
+                    <div class="mission-progress"><div id="mission-progress"></div></div>
+                </div>
+            </div>
             <button onclick="showLeaderboard()" style="background:linear-gradient(135deg, #059669, #10b981); margin-top:10px;">🏆 الترتيب المباشر</button>
         </div>
 
@@ -235,6 +306,7 @@
             <div id="leaderboard-list"></div>
             <button onclick="closeLeaderboard()" style="background:var(--red); margin-top:10px;">إغلاق</button>
         </div>
+        <div id="game-toast" class="game-toast"></div>
     </div>
 
     <script>
@@ -320,6 +392,9 @@
         let auctionHistory = [];
         let currentRound = 0;
         let auctionEnding = false;
+        let winStreak = 0;
+        let missionWins = 0;
+        let goldenPlayerBonus = 0;
 
         function escapeHtml(value) {
             return String(value)
@@ -396,6 +471,10 @@
                     available = available.filter(p => p.rating <= 87);
                 } else if (currentGameMode === "legend") {
                     available = available.filter(p => p.rating >= 93);
+                } else if (currentGameMode === "balanced") {
+                    const neededPositions = ["GK","CB","CM","ST"];
+                    const missing = neededPositions.find(pos => !myTeam.some(p => p.pos === pos));
+                    if (missing) available = available.filter(p => p.pos === missing);
                 }
                 document.getElementById('players-left').innerText = available.length;
             });
@@ -447,6 +526,9 @@
                 if (data && data.active) {
                     document.getElementById('auction-area').classList.remove('hidden');
                     document.getElementById('player-name').innerText = data.player.name;
+                    if (data.player.golden) {
+                        document.getElementById('player-name').innerHTML = `✨ ${escapeHtml(data.player.name)} <small style="color:#fde68a">لاعب ذهبي</small>`;
+                    }
                     document.getElementById('player-pos').innerText = data.player.pos;
                     document.getElementById('player-rating').innerText = data.player.rating;
                     document.getElementById('player-img').src = data.player.photo;
@@ -502,8 +584,12 @@
                     } 
                     else if (!isAdmin && resData.loserCompensations && resData.loserCompensations[currentUser]) {
                         const compPlayer = resData.loserCompensations[currentUser];
-                        addPlayerToTeam(compPlayer);
+                        addPlayerToTeam(compPlayer, false);
                         sendChat(`🎁 تعويض: حصلت على ${compPlayer.name}!`);
+                    }
+                    else if (!isAdmin) {
+                        winStreak = 0;
+                        document.getElementById('win-streak').innerText = "0 🔥";
                     }
                     updateBudgetStatus();
                 });
@@ -537,6 +623,18 @@
             } else if (currentGameMode === "double") {
                 badge.classList.add("double");
                 badge.innerText = "💥 المزايدة المضاعفة";
+            } else if (currentGameMode === "flash") {
+                badge.classList.add("flash");
+                badge.innerText = "⚡ مزاد البرق";
+            } else if (currentGameMode === "golden") {
+                badge.classList.add("golden");
+                badge.innerText = "✨ القرعة الذهبية";
+            } else if (currentGameMode === "balanced") {
+                badge.classList.add("balanced");
+                badge.innerText = "🧩 التشكيلة المتوازنة";
+            } else if (currentGameMode === "survival") {
+                badge.classList.add("survival");
+                badge.innerText = "🏁 وضع البقاء";
             } else {
                 badge.innerText = "🏛️ مزاد كلاسيكي";
             }
@@ -577,6 +675,10 @@
                     available = available.filter(p => p.rating <= 87);
                 } else if (currentGameMode === "legend") {
                     available = available.filter(p => p.rating >= 93);
+                } else if (currentGameMode === "balanced") {
+                    const neededPositions = ["GK","CB","CM","ST"];
+                    const missing = neededPositions.find(pos => !myTeam.some(p => p.pos === pos));
+                    if (missing) available = available.filter(p => p.pos === missing);
                 }
 
                 if (available.length === 0) {
@@ -585,7 +687,10 @@
                 }
 
                 const randomPlayer = available[Math.floor(Math.random() * available.length)];
-                const endTime = Date.now() + (auctionTime * 1000);
+                const isGolden = currentGameMode === "golden" && Math.random() < 0.25;
+                const effectiveAuctionTime = currentGameMode === "flash" ? 10 : auctionTime;
+                const endTime = Date.now() + (effectiveAuctionTime * 1000);
+                if (isGolden) randomPlayer.golden = true;
 
                 db.ref(`rooms/${currentRoom}/usedPlayers`).transaction(currentUsed => {
                     currentUsed = currentUsed || [];
@@ -768,7 +873,86 @@
             }
         }
 
-        function addPlayerToTeam(player) {
+        function renderStadium() {
+            const stadiumPlayers = document.getElementById('stadium-players');
+            const empty = document.getElementById('stadium-empty');
+            if (!stadiumPlayers) return;
+
+            empty.classList.toggle('hidden', myTeam.length > 0);
+            const formation = [
+                { pos: "GK", left: 50, top: 88 },
+                { pos: "LB", left: 18, top: 70 },
+                { pos: "CB", left: 39, top: 68 },
+                { pos: "CB", left: 61, top: 68 },
+                { pos: "RB", left: 82, top: 70 },
+                { pos: "CDM", left: 50, top: 58 },
+                { pos: "CM", left: 30, top: 47 },
+                { pos: "CM", left: 70, top: 47 },
+                { pos: "LW", left: 19, top: 25 },
+                { pos: "RW", left: 81, top: 25 },
+                { pos: "ST", left: 50, top: 15 }
+            ];
+            const remaining = [...myTeam];
+            const starters = [];
+
+            formation.forEach(slot => {
+                let index = remaining.findIndex(player => player.pos === slot.pos);
+                if (index === -1 && slot.pos === "ST") index = remaining.findIndex(player => player.pos === "CF");
+                if (index === -1) index = 0;
+                if (index >= 0) starters.push({ player: remaining.splice(index, 1)[0], slot });
+            });
+
+            stadiumPlayers.innerHTML = starters.map(({ player, slot }) => {
+                return `<div class="stadium-player" style="left:${slot.left}%; top:${slot.top}%;">
+                    ${player.golden ? '<span class="stadium-pos">GOLD</span>' : ''}
+                    <img src="${escapeHtml(player.photo)}" alt="${escapeHtml(player.name)}">
+                    <span class="stadium-name">${escapeHtml(player.name)} · ${escapeHtml(player.rating)}</span>
+                </div>`;
+            }).join('');
+
+            const bench = document.getElementById('bench-list');
+            if (remaining.length > 0) {
+                bench.classList.remove('hidden');
+                bench.innerHTML = `<div class="bench-player"><strong>دكة البدلاء (${remaining.length})</strong></div>` +
+                    remaining.map(player => `<div class="bench-player">
+                        <img src="${escapeHtml(player.photo)}" alt="${escapeHtml(player.name)}">
+                        <strong>${escapeHtml(player.name)} · ${escapeHtml(player.rating)}</strong>
+                    </div>`).join('');
+            } else {
+                bench.classList.add('hidden');
+                bench.innerHTML = '';
+            }
+
+            const corePositions = ["GK","CB","CM","ST"];
+            const filledCore = corePositions.filter(pos => myTeam.some(p => p.pos === pos)).length;
+            const chemistry = Math.min(100, Math.round((filledCore / 4) * 70 + Math.min(myTeam.length, 11) * 3));
+            document.getElementById('chemistry-fill').style.width = `${chemistry}%`;
+            document.getElementById('chemistry-score').innerText = `${chemistry}%`;
+        }
+
+        function updateMission() {
+            const target = 2;
+            const progress = Math.min(target, missionWins);
+            document.getElementById('mission-progress').style.width = `${(progress / target) * 100}%`;
+            document.getElementById('mission-progress-text').innerText = `${progress} / ${target}`;
+            if (progress >= target) {
+                document.getElementById('mission-title').innerText = "✅ اكتمل التحدي";
+                showToast("🏆 أكملت تحدي الهدافين وحصلت على هالة فوز!");
+                missionWins = 0;
+            } else {
+                document.getElementById('mission-title').innerText = "هداف جديد";
+            }
+        }
+
+        function showToast(message) {
+            const toast = document.getElementById('game-toast');
+            toast.innerText = message;
+            toast.classList.add('show');
+            clearTimeout(showToast.timeout);
+            showToast.timeout = setTimeout(() => toast.classList.remove('show'), 2400);
+        }
+
+        function addPlayerToTeam(player, countedWin = true) {
             if (myTeam.some(p => p.id === player.id)) return;
 
             myTeam.push(player);
@@ -786,8 +970,16 @@
                 rating: avgRating,
                 teamCount: myTeam.length
             });
-            
-            if (window.confetti) confetti({ particleCount: 50, spread: 60 });
+            renderStadium();
+            if (countedWin) {
+                missionWins += 1;
+                updateMission();
+                winStreak += 1;
+                document.getElementById('win-streak').innerText = `${winStreak} 🔥`;
+            }
+
+            if (window.confetti) confetti({ particleCount: player.golden ? 160 : 70, spread: player.golden ? 100 : 70, colors: player.golden ? ["#fef08a","#f59e0b","#fff"] : undefined });
+            showToast(player.golden ? `✨ لاعب ذهبي انضم للملعب: ${player.name}` : `⚽ ${player.name} انضم إلى ملعبك!`);
         }
 
         function sendChat(text) {
@@ -804,7 +996,11 @@
                 star: "⭐ نجوم فقط",
                 rookie: "🌱 مواهب صاعدة",
                 legend: "👑 أساطير",
-                double: "💥 المزايدة المضاعفة"
+                double: "💥 المزايدة المضاعفة",
+                flash: "⚡ مزاد البرق",
+                golden: "✨ القرعة الذهبية",
+                balanced: "🧩 التشكيلة المتوازنة",
+                survival: "🏁 وضع البقاء"
             };
             document.querySelector('#leaderboard-screen h3').innerText = `🏆 الترتيب الحالي - ${modeTitles[currentGameMode] || modeTitles.classic}`;
             db.ref(`rooms/${currentRoom}/users`).once('value', snapshot => {
