@@ -27,6 +27,7 @@
         .player-avatar { width: 110px; height: 110px; margin: 10px auto; border-radius: 50%; background: #2e1065; border: 3px solid var(--gold); display: flex; justify-content: center; align-items: center; overflow: hidden; }
         .player-avatar img { width: 100%; height: 100%; object-fit: cover; }
         .rating { font-size: 32px; font-weight: 900; color: #fef08a; }
+        .player-rarity { display:inline-block; margin:4px 0; padding:3px 8px; border:1px solid #f7bf52; border-radius:99px; color:#ffe2a0; background:#f7bf5222; font-size:10px; font-weight:bold; }
         .pos { background: var(--gold); color: #000; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 12px; }
         .name { font-size: 22px; font-weight: bold; margin: 8px 0; color: #ffffff; }
         .timer-badge { background: var(--red); padding: 4px 12px; border-radius: 10px; font-weight: bold; display: inline-block; margin-bottom: 6px; }
@@ -93,6 +94,16 @@
         .bench-player { flex:0 0 74px; text-align:center; font-size:9px; color:#cbd5e1; }
         .bench-player img { width:44px; height:44px; border-radius:50%; object-fit:cover; border:2px solid #64748b; background:#1e293b; }
         .bench-player strong { display:block; margin-top:-2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        .formation-tools { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; text-align:right; }
+        .formation-tools label { display:flex; align-items:center; gap:7px; color:#d5e5f4; font-weight:bold; }
+        .formation-tools select { width:auto; min-width:105px; min-height:36px; margin:0; padding:5px 8px; }
+        .lineup-count { color:var(--muted); font-size:11px; }
+        .tactics-hint { color:#b8cadd; font-size:11px; text-align:right; margin:7px 2px 3px; }
+        .stadium-player { cursor:pointer; touch-action:manipulation; }
+        .stadium-player.selected img { border-color:#38bdf8; box-shadow:0 0 0 5px #38bdf855,0 8px 18px #0007; }
+        .bench-player.selected img { border-color:#38bdf8; box-shadow:0 0 0 3px #38bdf855; }
+        .bench-action { width:auto; min-height:29px; margin:2px 0; padding:4px 7px; border-radius:7px; background:#235d83; font-size:9px; box-shadow:none; }
+        .bench-action.selected { background:#0284c7; }
         .competition-card { margin-top:10px; padding:10px; background:linear-gradient(145deg,#172554,#111827); border:1px solid #3b82f6; border-radius:12px; text-align:right; }
         .competition-card h4 { margin:2px 0 6px; color:#bfdbfe; }
         .competition-status { color:#cbd5e1; font-size:12px; }
@@ -282,6 +293,7 @@
                 <div class="timer-badge">⏱️ المتبقي: <span id="timer">20</span>s</div>
                 <div class="fut-card">
                     <span id="player-pos" class="pos">--</span>
+                    <span id="player-rarity" class="player-rarity hidden">⭐ نجم مصوّر</span>
                     <div class="rating" id="player-rating">--</div>
                     <div class="player-avatar">
                         <img id="player-img" src="" alt="لاعب">
@@ -338,6 +350,17 @@
                     <b>تشكيلة اللاعب (<span id="team-count">0</span>):</b>
                     <span style="color:var(--gold);">⭐ التقييم: <span id="team-rating">0</span></span>
                 </div>
+                <div class="formation-tools">
+                    <label for="formation-select">الخطة
+                        <select id="formation-select" onchange="changeFormation(this.value)">
+                            <option value="4-3-3">4-3-3</option>
+                            <option value="4-4-2">4-4-2</option>
+                            <option value="3-5-2">3-5-2</option>
+                        </select>
+                    </label>
+                    <span id="lineup-count" class="lineup-count">التشكيلة الأساسية: 0/11</span>
+                </div>
+                <div class="tactics-hint">اضغط لاعبًا ثم لاعبًا آخر لتبديل مركزيهما، أو اختر بديلًا ثم اضغط اللاعب الذي سيخرج.</div>
                 <div class="chemistry-bar">
                     <span>الانسجام</span><div><i id="chemistry-fill"></i></div><strong id="chemistry-score">0%</strong>
                 </div>
@@ -418,7 +441,7 @@
             { name: "Van Dijk", pos: "CB", rating: 90, photo: "Image/Vandijk.webp" },
             { name: "Vinícius Jr.", pos: "LW", rating: 91, photo: "Image/vini.webp" },
             { name: "Zidane", pos: "CAM", rating: 96, photo: "Image/zidane.webp" }
-        ].map((player, index) => ({ id: index + 1, ...player }));
+        ].map((player, index) => ({ id: index + 1, ...player, featured: true }));
         let rosterLoading = true;
         let externalPlayerCount = 0;
 
@@ -436,6 +459,29 @@
 
                 const bundledNames = new Set(realAndIconPlayers.map(player => normalizePlayerName(player.name)));
                 const seenNames = new Set(bundledNames);
+                const photoAliases = new Map(Object.entries({
+                    "gianluigi buffon": "Buffon",
+                    "johan cruyff": "Cruyff",
+                    "ousmane dembele": "Dembélé",
+                    "desire doue": "Doué",
+                    "gianluigi donnarumma": "Donnarumma",
+                    "paulo dybala": "Dybala",
+                    "erling haaland": "Haaland",
+                    "thierry henry": "Henry",
+                    "riyad mahrez": "Mahrez",
+                    "paolo maldini": "Maldini",
+                    "kylian mbappe": "Mbappé",
+                    "omar marmoush": "Marmoush",
+                    "diego maradona": "Maradona",
+                    "lionel messi": "Messi",
+                    "luka modric": "Modrić",
+                    "neymar da silva santos junior": "Neymar Jr.",
+                    "declan rice": "Declan Rice",
+                    "mohamed salah": "Salah",
+                    "virgil van dijk": "Van Dijk",
+                    "vinicius junior": "Vinícius Jr.",
+                    "zinedine zidane": "Zidane"
+                }).map(([alias, bundledName]) => [normalizePlayerName(alias), normalizePlayerName(bundledName)]));
                 const column = Object.fromEntries(headers.map((header, index) => [header, index]));
                 const externalPlayers = rows.map(row => {
                     const value = key => row[column[key]] || "";
@@ -449,10 +495,12 @@
                         : value("midfielder") === "1" ? "CM" : "ST";
                     const tournaments = Math.max(1, Number(value("count_tournaments")) || 1);
                     const rating = Math.min(97, 75 + Math.min(tournaments, 7) * 3 + (position === "GK" ? 1 : 0));
-                    return { id: `worldcup-${value("player_id")}`, name, pos: position, rating, photo: "Image/player-placeholder.svg" };
+                    return { id: `worldcup-${value("player_id")}`, name, pos: position, rating, photo: "Image/player-placeholder.svg", featured: false };
                 }).filter(player => {
                     if (!player) return false;
                     const normalizedName = normalizePlayerName(player.name);
+                    const bundledAlias = photoAliases.get(normalizedName);
+                    if (bundledAlias && bundledNames.has(bundledAlias)) return false;
                     if (seenNames.has(normalizedName)) return false;
                     seenNames.add(normalizedName);
                     return true;
@@ -517,6 +565,10 @@
         let myBudget = 200;
         let auctionTime = 20;
         let myTeam = [];
+        let currentFormation = "4-3-3";
+        let lineupSlots = Array(11).fill(null);
+        let selectedFieldPlayerId = null;
+        let selectedBenchPlayerId = null;
         let timerInterval = null;
         let currentAuctionData = null;
         let lastHandledAuctionId = null;
@@ -544,6 +596,12 @@
         function getUserDisplayName(user, key = "") {
             const name = typeof user === "string" ? user : user?.name || user?.username || key;
             return String(name || "لاعب").trim() || "لاعب";
+        }
+
+        function pickRandomPlayer(players) {
+            const featuredPlayers = players.filter(player => player.featured && player.photo);
+            const pool = featuredPlayers.length && Math.random() < 0.4 ? featuredPlayers : players;
+            return pool[Math.floor(Math.random() * pool.length)];
         }
 
         function selectSetupMode(element) {
@@ -638,8 +696,17 @@
             });
 
             const userRef = db.ref(`rooms/${currentRoom}/users/${currentUser}`);
-            db.ref(`rooms/${currentRoom}/squads/${currentUser}`).once('value').then(snapshot => {
-                myTeam = Array.isArray(snapshot.val()) ? snapshot.val() : [];
+            Promise.all([
+                db.ref(`rooms/${currentRoom}/squads/${currentUser}`).once('value'),
+                db.ref(`rooms/${currentRoom}/lineups/${currentUser}`).once('value')
+            ]).then(([squadSnapshot, lineupSnapshot]) => {
+                myTeam = Array.isArray(squadSnapshot.val()) ? squadSnapshot.val() : [];
+                const savedLineup = lineupSnapshot.val();
+                if (["4-3-3", "4-4-2", "3-5-2"].includes(savedLineup?.formation)) {
+                    currentFormation = savedLineup.formation;
+                }
+                document.getElementById('formation-select').value = currentFormation;
+                lineupSlots = normalizeLineupSlots(savedLineup?.slots, myTeam);
                 renderMyTeam();
                 userRef.set({
                     name: currentUser,
@@ -647,9 +714,10 @@
                     budget: myBudget,
                     rating: myTeam.length ? Math.round(myTeam.reduce((total, player) => total + (Number(player.rating) || 0), 0) / myTeam.length) : 0,
                     teamCount: myTeam.length,
-                    squad: myTeam
-                });
-                userRef.onDisconnect().remove();
+                    squad: myTeam,
+                    formation: currentFormation,
+                    lineup: lineupSlots.filter(playerId => playerId !== null)
+                }).then(() => persistLineup()).then(() => userRef.onDisconnect().remove());
             }).catch(error => {
                 console.error("Could not restore saved squad:", error);
                 showToast("تعذر استعادة تشكيلتك المحفوظة.");
@@ -707,6 +775,7 @@
                     document.getElementById('player-pos').innerText = data.player.pos;
                     document.getElementById('player-rating').innerText = data.player.rating;
                     document.getElementById('player-img').src = data.player.photo;
+                    document.getElementById('player-rarity').classList.toggle('hidden', !data.player.featured);
                     if (currentGameMode === "blind") {
                         document.getElementById('highest-bid').innerText = "مخفي";
                         document.getElementById('highest-bidder').innerText = "سرّي";
@@ -894,7 +963,7 @@
                     return;
                 }
 
-                const randomPlayer = available[Math.floor(Math.random() * available.length)];
+                const randomPlayer = pickRandomPlayer(available);
                 const isGolden = currentGameMode === "golden" && Math.random() < 0.25;
                 const effectiveAuctionTime = currentGameMode === "flash" ? 10 : auctionTime;
                 const endTime = Date.now() + (effectiveAuctionTime * 1000);
@@ -1059,8 +1128,7 @@
                         );
                     }
                     if (bonusPool.length > 0) {
-                        const randomIndex = Math.floor(Math.random() * bonusPool.length);
-                        winnerBonusPlayer = bonusPool[randomIndex];
+                        winnerBonusPlayer = pickRandomPlayer(bonusPool);
                         available = available.filter(player => player.id !== winnerBonusPlayer.id);
                         if (!used.includes(winnerBonusPlayer.id)) used.push(winnerBonusPlayer.id);
                     }
@@ -1069,12 +1137,11 @@
                 Object.keys(users).forEach(uName => {
                     const uObj = users[uName];
                     if (uObj.role !== "آدمن" && uName !== winner && available.length > 0) {
-                        const randomIndex = Math.floor(Math.random() * available.length);
-                        const compPlayer = available[randomIndex];
+                        const compPlayer = pickRandomPlayer(available);
                         
                         loserCompensations[uName] = compPlayer;
                         used.push(compPlayer.id);
-                        available.splice(randomIndex, 1);
+                        available = available.filter(player => player.id !== compPlayer.id);
                     }
                 });
 
@@ -1154,38 +1221,162 @@
             }
         }
 
+        function getFormationSlots(formation = currentFormation) {
+            const goalkeeper = { pos: "GK", left: 50, top: 87 };
+            const layouts = {
+                "4-3-3": [
+                    { pos: "LB", left: 17, top: 68 }, { pos: "CB", left: 39, top: 69 },
+                    { pos: "CB", left: 61, top: 69 }, { pos: "RB", left: 83, top: 68 },
+                    { pos: "CM", left: 27, top: 48 }, { pos: "CM", left: 50, top: 53 },
+                    { pos: "CM", left: 73, top: 48 },
+                    { pos: "LW", left: 19, top: 25 }, { pos: "ST", left: 50, top: 20 },
+                    { pos: "RW", left: 81, top: 25 }
+                ],
+                "4-4-2": [
+                    { pos: "LB", left: 17, top: 68 }, { pos: "CB", left: 39, top: 69 },
+                    { pos: "CB", left: 61, top: 69 }, { pos: "RB", left: 83, top: 68 },
+                    { pos: "LM", left: 17, top: 47 }, { pos: "CM", left: 39, top: 51 },
+                    { pos: "CM", left: 61, top: 51 }, { pos: "RM", left: 83, top: 47 },
+                    { pos: "ST", left: 36, top: 23 }, { pos: "ST", left: 64, top: 23 }
+                ],
+                "3-5-2": [
+                    { pos: "CB", left: 27, top: 69 }, { pos: "CB", left: 50, top: 72 },
+                    { pos: "CB", left: 73, top: 69 },
+                    { pos: "LM", left: 14, top: 49 }, { pos: "CM", left: 32, top: 49 },
+                    { pos: "CM", left: 50, top: 54 }, { pos: "CM", left: 68, top: 49 },
+                    { pos: "RM", left: 86, top: 49 },
+                    { pos: "ST", left: 36, top: 23 }, { pos: "ST", left: 64, top: 23 }
+                ]
+            };
+            return [goalkeeper, ...(layouts[formation] || layouts["4-3-3"])];
+        }
+
+        function normalizeLineupSlots(savedSlots, team) {
+            const slots = Array(11).fill(null);
+            const usedIds = new Set();
+            if (Array.isArray(savedSlots)) {
+                savedSlots.slice(0, 11).forEach((playerId, index) => {
+                    const player = team.find(candidate => String(candidate.id) === String(playerId));
+                    if (player && !usedIds.has(String(player.id))) {
+                        slots[index] = player.id;
+                        usedIds.add(String(player.id));
+                    }
+                });
+            }
+
+            const remaining = team.filter(player => !usedIds.has(String(player.id)));
+            remaining.forEach(player => assignPlayerToOpenSlot(player, slots));
+            return slots;
+        }
+
+        function positionCategory(position) {
+            if (position === "GK") return "goalkeeper";
+            if (["CB", "LB", "RB"].includes(position)) return "defense";
+            if (["CDM", "CM", "CAM", "LM", "RM"].includes(position)) return "midfield";
+            return "attack";
+        }
+
+        function assignPlayerToOpenSlot(player, slots = lineupSlots) {
+            const openSlots = getFormationSlots().map((slot, index) => ({ slot, index }))
+                .filter(({ index }) => slots[index] === null);
+            if (!openSlots.length) return;
+            openSlots.sort((a, b) => {
+                const score = entry => entry.slot.pos === player.pos ? 0
+                    : positionCategory(entry.slot.pos) === positionCategory(player.pos) ? 1 : 2;
+                return score(a) - score(b);
+            });
+            slots[openSlots[0].index] = player.id;
+        }
+
+        function persistLineup() {
+            if (!db || !currentRoom || !currentUser) return;
+            const lineup = lineupSlots.filter(playerId => playerId !== null);
+            const data = { formation: currentFormation, slots: lineupSlots.map(playerId => playerId ?? "") };
+            Promise.all([
+                db.ref(`rooms/${currentRoom}/lineups/${currentUser}`).set(data),
+                db.ref(`rooms/${currentRoom}/users/${currentUser}`).update({
+                    formation: currentFormation,
+                    lineup
+                })
+            ]).catch(error => {
+                console.error("Could not save lineup:", error);
+                showToast("تعذر حفظ التشكيلة.");
+            });
+        }
+
+        function changeFormation(formation) {
+            if (!["4-3-3", "4-4-2", "3-5-2"].includes(formation)) return;
+            currentFormation = formation;
+            document.getElementById('formation-select').value = formation;
+            renderStadium();
+            persistLineup();
+        }
+
+        function selectBenchPlayer(playerId) {
+            selectedBenchPlayerId = String(playerId);
+            selectedFieldPlayerId = null;
+            renderStadium();
+            showToast("اختر لاعبًا أساسيًا لاستبداله.");
+        }
+
+        function selectFieldPlayer(playerId) {
+            const playerIndex = lineupSlots.findIndex(id => String(id) === String(playerId));
+            if (playerIndex < 0) return;
+
+            if (selectedBenchPlayerId !== null) {
+                const substitute = myTeam.find(player => String(player.id) === selectedBenchPlayerId);
+                if (!substitute) {
+                    selectedBenchPlayerId = null;
+                    renderStadium();
+                    showToast("تعذر العثور على اللاعب البديل.");
+                    return;
+                }
+                lineupSlots[playerIndex] = substitute.id;
+                selectedBenchPlayerId = null;
+                selectedFieldPlayerId = null;
+                renderStadium();
+                persistLineup();
+                showToast("تم إجراء التبديل.");
+                return;
+            }
+
+            if (selectedFieldPlayerId === null) {
+                selectedFieldPlayerId = String(playerId);
+            } else if (selectedFieldPlayerId === String(playerId)) {
+                selectedFieldPlayerId = null;
+            } else {
+                const selectedIndex = lineupSlots.findIndex(id => String(id) === selectedFieldPlayerId);
+                if (selectedIndex >= 0) {
+                    [lineupSlots[selectedIndex], lineupSlots[playerIndex]] = [lineupSlots[playerIndex], lineupSlots[selectedIndex]];
+                    persistLineup();
+                    showToast("تم تبديل مركزي اللاعبين.");
+                }
+                selectedFieldPlayerId = null;
+            }
+            renderStadium();
+        }
+
         function renderStadium() {
             const stadiumPlayers = document.getElementById('stadium-players');
             const empty = document.getElementById('stadium-empty');
             if (!stadiumPlayers) return;
 
-            empty.classList.toggle('hidden', myTeam.length > 0);
-            const formation = [
-                { pos: "GK", left: 50, top: 88 },
-                { pos: "LB", left: 18, top: 70 },
-                { pos: "CB", left: 39, top: 68 },
-                { pos: "CB", left: 61, top: 68 },
-                { pos: "RB", left: 82, top: 70 },
-                { pos: "CDM", left: 50, top: 58 },
-                { pos: "CM", left: 30, top: 47 },
-                { pos: "CM", left: 70, top: 47 },
-                { pos: "LW", left: 19, top: 25 },
-                { pos: "RW", left: 81, top: 25 },
-                { pos: "ST", left: 50, top: 15 }
-            ];
-            const remaining = [...myTeam];
-            const starters = [];
+            const formation = getFormationSlots();
+            const selectedPlayers = new Set(lineupSlots.filter(playerId => playerId !== null).map(String));
+            const starters = formation.map((slot, index) => ({
+                player: myTeam.find(player => String(player.id) === String(lineupSlots[index])),
+                slot,
+                index
+            })).filter(entry => entry.player);
+            const remaining = myTeam.filter(player => !selectedPlayers.has(String(player.id)));
 
-            formation.forEach(slot => {
-                let index = remaining.findIndex(player => player.pos === slot.pos);
-                if (index === -1 && slot.pos === "ST") index = remaining.findIndex(player => player.pos === "CF");
-                if (index === -1 && remaining.length) index = 0;
-                if (index >= 0 && remaining[index]) starters.push({ player: remaining.splice(index, 1)[0], slot });
-            });
-
+            empty.classList.toggle('hidden', starters.length > 0);
+            document.getElementById('lineup-count').innerText = `التشكيلة الأساسية: ${starters.length}/11`;
             stadiumPlayers.innerHTML = starters.map(({ player, slot }) => {
-                return `<div class="stadium-player" style="left:${slot.left}%; top:${slot.top}%;">
-                    ${player.golden ? '<span class="stadium-pos">GOLD</span>' : ''}
+                const id = escapeHtml(player.id);
+                const selected = selectedFieldPlayerId === String(player.id) ? " selected" : "";
+                return `<div class="stadium-player${selected}" role="button" tabindex="0" data-player-id="${id}" onclick="selectFieldPlayer(this.dataset.playerId)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectFieldPlayer(this.dataset.playerId)}" style="left:${slot.left}%; top:${slot.top}%;" title="${escapeHtml(slot.pos)}">
+                    ${player.golden ? '<span class="stadium-pos">GOLD</span>' : `<span class="stadium-pos">${escapeHtml(slot.pos)}</span>`}
                     <img src="${escapeHtml(player.photo)}" alt="${escapeHtml(player.name)}">
                     <span class="stadium-name">${escapeHtml(player.name)} · ${escapeHtml(player.rating)}</span>
                 </div>`;
@@ -1198,6 +1389,7 @@
                     remaining.map(player => `<div class="bench-player">
                         <img src="${escapeHtml(player.photo)}" alt="${escapeHtml(player.name)}">
                         <strong>${escapeHtml(player.name)} · ${escapeHtml(player.rating)}</strong>
+                        <button class="bench-action${selectedBenchPlayerId === String(player.id) ? " selected" : ""}" onclick="selectBenchPlayer(this.dataset.playerId)" data-player-id="${escapeHtml(player.id)}">إشراك</button>
                     </div>`).join('');
             } else {
                 bench.classList.add('hidden');
@@ -1273,11 +1465,24 @@
                 <div class="competition-award">🎁 جائزة البطل: ${escapeHtml(competition.bonusPlayer?.name || "لاعب عشوائي")}</div>`;
         }
 
+        function getSelectedSquad(squad, lineup) {
+            if (!Array.isArray(lineup)) return squad.slice(0, 11);
+            const playersById = new Map(squad.map(player => [String(player.id), player]));
+            const usedPlayers = new Set();
+            const starters = lineup.map(playerId => {
+                const player = playersById.get(String(playerId));
+                if (!player || usedPlayers.has(String(player.id))) return null;
+                usedPlayers.add(String(player.id));
+                return player;
+            }).filter(Boolean);
+            return starters.length === 11 ? starters : squad.slice(0, 11);
+        }
+
         function simulateCompetition(users) {
             const teams = Object.entries(users)
                 .filter(([, user]) => user && user.role !== "آدمن" && Array.isArray(user.squad) && user.squad.length >= 11)
                 .map(([id, user]) => {
-                    const squad = user.squad.slice(0, 11);
+                    const squad = getSelectedSquad(user.squad, user.lineup);
                     const strength = squad.reduce((sum, player) => sum + (Number(player.rating) || 0), 0) / squad.length;
                     return { id, name: getUserDisplayName(user, id), squad, strength, played: 0, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0, points: 0 };
                 });
@@ -1366,7 +1571,7 @@
                     bonusPool = realAndIconPlayers.filter(player => !championIds.has(player.id));
                 }
                 if (bonusPool.length === 0) throw new Error("لا يوجد لاعب متاح لجائزة البطل.");
-                const bonusPlayer = bonusPool[Math.floor(Math.random() * bonusPool.length)];
+                const bonusPlayer = pickRandomPlayer(bonusPool);
 
                 await new Promise((resolve, reject) => {
                     db.ref(`rooms/${currentRoom}/usedPlayers`).transaction(current => {
@@ -1449,6 +1654,7 @@
             if (myTeam.some(p => p.id === player.id)) return;
 
             myTeam.push(player);
+            assignPlayerToOpenSlot(player);
             const avgRating = renderMyTeam();
 
             document.getElementById('budget').innerText = myBudget;
@@ -1457,9 +1663,12 @@
                 budget: myBudget,
                 rating: avgRating,
                 teamCount: myTeam.length,
-                squad: myTeam
+                squad: myTeam,
+                formation: currentFormation,
+                lineup: lineupSlots.filter(playerId => playerId !== null)
             });
             db.ref(`rooms/${currentRoom}/squads/${currentUser}`).set(myTeam);
+            persistLineup();
             if (countedWin) {
                 missionWins += 1;
                 updateMission();
